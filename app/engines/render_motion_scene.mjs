@@ -1,0 +1,351 @@
+/**
+ * Tier-1 Documentary Motion Graphics Renderer for Script Beanie.
+ * Renders HTML/CSS/JS archival motion clips via headless Playwright + FFmpeg:
+ *   - document_highlighter (#1 Animated Newspaper & Document Callouts)
+ *   - redacted_reveal      (#9 Redacted / Declassified Document Reveal)
+ *   - stat_timeline        (#5 Period-Accurate Animated Timelines & Stat Counters)
+ *
+ * Usage:
+ *   node render_motion_scene.mjs --manifest <jobs.json>
+ */
+import { mkdir, readFile, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { dirname, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { chromium } from './mapcast/node_modules/playwright/index.mjs';
+
+function esc(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function buildDocumentHighlighterHtml(spec, w, h, dur) {
+  const headline = esc(spec.headline || 'ARCHIVAL RECORD');
+  const source = esc(spec.source || 'HISTORICAL GAZETTE');
+  const quote = esc(spec.quote || '');
+  const sub = esc(spec.subtext || '');
+  const accent = spec.accent || 'rgba(217, 119, 6, 0.36)';
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: ${w}px; height: ${h}px; overflow: hidden;
+      background: radial-gradient(circle at 50% 45%, #231c16 0%, #0d0a08 100%);
+      display: flex; align-items: center; justify-content: center;
+      font-family: Georgia, "Times New Roman", serif;
+    }
+    .desk-vignette {
+      position: absolute; inset: 0;
+      box-shadow: inset 0 0 140px rgba(0,0,0,0.85);
+      pointer-events: none;
+    }
+    .paper {
+      width: ${Math.round(w * 0.74)}px;
+      padding: ${Math.round(h * 0.07)}px ${Math.round(w * 0.06)}px;
+      background: linear-gradient(135deg, #efe2c6 0%, #e1cfa9 55%, #d6be90 100%);
+      color: #241910;
+      border: 2px solid #9c8259;
+      box-shadow: 0 28px 65px rgba(0,0,0,0.75), inset 0 0 55px rgba(101,67,33,0.22);
+      transform-origin: center center;
+      transform: scale(1.0) rotate(-0.8deg);
+      animation: paperZoom ${dur.toFixed(2)}s ease-in-out forwards;
+      position: relative;
+    }
+    @keyframes paperZoom {
+      0% { transform: scale(0.97) rotate(-1.2deg); }
+      100% { transform: scale(1.05) rotate(-0.3deg); }
+    }
+    .meta {
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 2px solid #3c2b1c; padding-bottom: 10px; margin-bottom: 18px;
+      font-family: "Courier New", monospace; font-size: ${Math.max(14, Math.round(h * 0.022))}px;
+      letter-spacing: 2px; text-transform: uppercase; color: #523b26; font-weight: 700;
+    }
+    .headline {
+      font-size: ${Math.max(24, Math.round(h * 0.044))}px; font-weight: 800;
+      line-height: 1.18; margin-bottom: 22px; color: #1b120b;
+      border-bottom: 1px solid rgba(60,43,28,0.35); padding-bottom: 14px;
+    }
+    .quote-wrap {
+      position: relative;
+      font-size: ${Math.max(22, Math.round(h * 0.038))}px;
+      line-height: 1.5; font-style: italic; color: #1d140d;
+      padding: 10px 14px;
+    }
+    .hl-mark {
+      position: relative; display: inline;
+      background: linear-gradient(90deg, ${accent} 0%, ${accent} 100%);
+      background-repeat: no-repeat;
+      background-size: 0% 90%;
+      background-position: 0 60%;
+      animation: sweep ${Math.min(2.2, dur * 0.65).toFixed(2)}s cubic-bezier(0.22, 1, 0.36, 1) 0.45s forwards;
+      padding: 2px 4px;
+    }
+    @keyframes sweep {
+      0% { background-size: 0% 90%; }
+      100% { background-size: 100% 90%; }
+    }
+    .sub {
+      margin-top: 20px; font-family: "Courier New", monospace;
+      font-size: ${Math.max(13, Math.round(h * 0.02))}px; color: #5a432d;
+    }
+  </style></head><body>
+    <div class="paper">
+      <div class="meta"><span>${source}</span><span>ARCHIVAL EXHIBIT</span></div>
+      <div class="headline">${headline}</div>
+      <div class="quote-wrap"><span class="hl-mark">"${quote}"</span></div>
+      ${sub ? `<div class="sub">${sub}</div>` : ''}
+    </div>
+    <div class="desk-vignette"></div>
+  </body></html>`;
+}
+
+function buildRedactedRevealHtml(spec, w, h, dur) {
+  const headline = esc(spec.headline || 'CLASSIFIED MEMORANDUM');
+  const quote = esc(spec.quote || '');
+  const stamp = esc(spec.stamp || 'DECLASSIFIED');
+  const revealStart = Math.max(0.45, dur * 0.28).toFixed(2);
+  const stampStart = Math.max(0.9, dur * 0.56).toFixed(2);
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: ${w}px; height: ${h}px; overflow: hidden;
+      background: radial-gradient(circle at 50% 45%, #1d1a18 0%, #090807 100%);
+      display: flex; align-items: center; justify-content: center;
+      font-family: "Courier New", Courier, monospace;
+    }
+    .doc {
+      width: ${Math.round(w * 0.72)}px;
+      padding: ${Math.round(h * 0.07)}px ${Math.round(w * 0.06)}px;
+      background: linear-gradient(145deg, #ebe0c8 0%, #d8c6a1 100%);
+      color: #1f1710; border: 2px solid #8a7352;
+      box-shadow: 0 30px 70px rgba(0,0,0,0.8);
+      position: relative;
+      animation: zoomDoc ${dur.toFixed(2)}s ease-out forwards;
+    }
+    @keyframes zoomDoc {
+      0% { transform: scale(0.98); }
+      100% { transform: scale(1.04); }
+    }
+    .hdr {
+      font-size: ${Math.max(15, Math.round(h * 0.022))}px; font-weight: 800;
+      letter-spacing: 3px; color: #5b432b; border-bottom: 2px solid #2b1f14;
+      padding-bottom: 10px; margin-bottom: 18px;
+    }
+    .title {
+      font-size: ${Math.max(22, Math.round(h * 0.038))}px; font-weight: 800;
+      margin-bottom: 24px; color: #16100a;
+    }
+    .redacted-box {
+      position: relative; display: inline-block;
+      font-size: ${Math.max(20, Math.round(h * 0.034))}px; line-height: 1.55;
+      padding: 12px 14px; background: rgba(185, 28, 28, 0.08);
+    }
+    .bar {
+      position: absolute; inset: 0; background: #141210;
+      transform-origin: right center;
+      animation: peel 0.85s cubic-bezier(0.7, 0, 0.3, 1) ${revealStart}s forwards;
+    }
+    @keyframes peel {
+      0% { transform: scaleX(1); }
+      100% { transform: scaleX(0); }
+    }
+    .stamp {
+      position: absolute; right: 6%; top: 12%;
+      border: 5px solid #b91c1c; color: #b91c1c;
+      font-size: ${Math.max(24, Math.round(h * 0.044))}px; font-weight: 900;
+      letter-spacing: 4px; padding: 8px 18px; border-radius: 6px;
+      opacity: 0; transform: scale(1.6) rotate(-12deg);
+      animation: slam 0.25s cubic-bezier(0.2, 0.9, 0.3, 1) ${stampStart}s forwards;
+    }
+    @keyframes slam {
+      0% { opacity: 0; transform: scale(1.7) rotate(-14deg); }
+      100% { opacity: 0.88; transform: scale(1.0) rotate(-9deg); }
+    }
+  </style></head><body>
+    <div class="doc">
+      <div class="hdr">CONFIDENTIAL FILE // ARCHIVE RECORD</div>
+      <div class="title">${headline}</div>
+      <div class="redacted-box">
+        <span>"${quote}"</span>
+        <div class="bar"></div>
+      </div>
+      <div class="stamp">${stamp}</div>
+    </div>
+  </body></html>`;
+}
+
+function buildStatTimelineHtml(spec, w, h, dur) {
+  const title = esc(spec.headline || 'ECONOMIC & HISTORICAL RECORD');
+  const metricLabel = esc(spec.metric_label || 'KEY FIGURE');
+  const targetVal = Number(spec.target_value) || 0;
+  const prefix = esc(spec.prefix || '');
+  const suffix = esc(spec.suffix || '');
+  const startYear = spec.start_year ? Number(spec.start_year) : null;
+  const endYear = spec.end_year ? Number(spec.end_year) : null;
+  const bars = Array.isArray(spec.bars) ? spec.bars.slice(0, 4) : [];
+
+  const barsHtml = bars.map((b, idx) => {
+    const pct = Math.max(8, Math.min(100, Number(b.pct) || 50));
+    const clr = idx === 0 ? '#b91c1c' : '#1d4ed8';
+    return `<div class="bar-row">
+      <div class="bar-lbl">${esc(b.label)}</div>
+      <div class="bar-track"><div class="bar-fill" style="background:${clr}; --w:${pct}%;"></div></div>
+      <div class="bar-val">${esc(b.display)}</div>
+    </div>`;
+  }).join('');
+
+  const timelineHtml = (startYear && endYear && endYear > startYear) ? `
+    <div class="tl-wrap">
+      <div class="tl-years"><span>${startYear}</span><span>${endYear}</span></div>
+      <div class="tl-track"><div class="tl-fill"></div><div class="tl-dot"></div></div>
+    </div>` : '';
+
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: ${w}px; height: ${h}px; overflow: hidden;
+      background: radial-gradient(circle at 50% 40%, #211b15 0%, #0b0908 100%);
+      display: flex; align-items: center; justify-content: center;
+      font-family: Georgia, "Times New Roman", serif;
+    }
+    .board {
+      width: ${Math.round(w * 0.78)}px;
+      padding: ${Math.round(h * 0.06)}px ${Math.round(w * 0.05)}px;
+      background: linear-gradient(145deg, #efe3c8 0%, #decba4 100%);
+      border: 2px solid #967b54; color: #21160d;
+      box-shadow: 0 28px 65px rgba(0,0,0,0.8);
+    }
+    .top-tag {
+      font-family: "Courier New", monospace; font-size: ${Math.max(13, Math.round(h * 0.02))}px;
+      letter-spacing: 2px; color: #5b432b; font-weight: 700; margin-bottom: 10px;
+    }
+    .title {
+      font-size: ${Math.max(24, Math.round(h * 0.042))}px; font-weight: 800;
+      border-bottom: 2px solid #3c2b1c; padding-bottom: 12px; margin-bottom: 24px;
+    }
+    .counter-box {
+      display: flex; align-items: baseline; gap: 18px; margin-bottom: 22px;
+    }
+    .counter-num {
+      font-family: "Courier New", monospace; font-size: ${Math.max(40, Math.round(h * 0.085))}px;
+      font-weight: 900; color: #b91c1c;
+    }
+    .counter-lbl {
+      font-size: ${Math.max(18, Math.round(h * 0.03))}px; color: #3d2c1e; font-weight: 700;
+    }
+    .bar-row { display: flex; align-items: center; gap: 14px; margin: 12px 0; }
+    .bar-lbl { width: 22%; font-family: "Courier New", monospace; font-weight: 700; font-size: ${Math.max(14, Math.round(h * 0.024))}px; }
+    .bar-track { flex: 1; height: ${Math.max(18, Math.round(h * 0.032))}px; background: rgba(60,43,28,0.14); border: 1px solid #7d6442; }
+    .bar-fill { height: 100%; width: 0%; animation: growBar ${Math.min(1.8, dur * 0.55).toFixed(2)}s ease-out 0.3s forwards; }
+    @keyframes growBar { to { width: var(--w); } }
+    .bar-val { width: 18%; text-align: right; font-family: "Courier New", monospace; font-weight: 800; font-size: ${Math.max(15, Math.round(h * 0.024))}px; }
+    .tl-wrap { margin-top: 26px; }
+    .tl-years { display: flex; justify-content: space-between; font-family: "Courier New", monospace; font-weight: 800; font-size: ${Math.max(18, Math.round(h * 0.028))}px; margin-bottom: 8px; }
+    .tl-track { position: relative; height: 8px; background: rgba(60,43,28,0.2); border-radius: 4px; }
+    .tl-fill { height: 100%; width: 0%; background: #b91c1c; border-radius: 4px; animation: tlSlide ${Math.max(1.2, dur * 0.65).toFixed(2)}s ease-in-out 0.3s forwards; }
+    .tl-dot { position: absolute; top: -6px; left: 0%; width: 20px; height: 20px; background: #b91c1c; border: 3px solid #efe3c8; border-radius: 50%; animation: tlDot ${Math.max(1.2, dur * 0.65).toFixed(2)}s ease-in-out 0.3s forwards; }
+    @keyframes tlSlide { to { width: 100%; } }
+    @keyframes tlDot { to { left: calc(100% - 20px); } }
+  </style></head><body>
+    <div class="board">
+      <div class="top-tag">STATISTICAL & TIMELINE BRIEF</div>
+      <div class="title">${title}</div>
+      ${targetVal > 0 ? `<div class="counter-box"><div class="counter-num" id="cnt">${prefix}0${suffix}</div><div class="counter-lbl">${metricLabel}</div></div>` : ''}
+      ${barsHtml}
+      ${timelineHtml}
+    </div>
+    <script>
+      const target = ${targetVal};
+      if (target > 0) {
+        const el = document.getElementById('cnt');
+        const start = performance.now();
+        const animMs = ${Math.round(Math.min(2000, dur * 550))};
+        function step(now) {
+          const t = Math.min(1, (now - start) / animMs);
+          const eased = 1 - Math.pow(1 - t, 3);
+          const val = Math.round(target * eased).toLocaleString('en-US');
+          el.textContent = ${JSON.stringify(prefix)} + val + ${JSON.stringify(suffix)};
+          if (t < 1) requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+      }
+    </script>
+  </body></html>`;
+}
+
+function runFFmpeg(args) {
+  const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', ...args], { stdio: 'inherit' });
+  if (r.status !== 0) throw new Error(`ffmpeg failed: ${args.join(' ')}`);
+}
+
+async function renderJob(job, browser) {
+  const spec = job.spec || {};
+  const w = spec.width || 1280;
+  const h = spec.height || 720;
+  const fps = spec.fps || 24;
+  const dur = Math.max(1.5, Number(spec.duration) || 4.0);
+  const outPath = resolve(job.output);
+  await mkdir(dirname(outPath), { recursive: true });
+
+  let html = '';
+  if (spec.kind === 'redacted_reveal') {
+    html = buildRedactedRevealHtml(spec, w, h, dur);
+  } else if (spec.kind === 'stat_timeline') {
+    html = buildStatTimelineHtml(spec, w, h, dur);
+  } else {
+    html = buildDocumentHighlighterHtml(spec, w, h, dur);
+  }
+
+  const recDir = join(tmpdir(), `sb-motion-${process.pid}-${Date.now()}`);
+  await mkdir(recDir, { recursive: true });
+  const context = await browser.newContext({
+    viewport: { width: w, height: h },
+    recordVideo: { dir: recDir, size: { width: w, height: h } },
+  });
+  let videoPath = null;
+  try {
+    const page = await context.newPage();
+    await page.setContent(html, { waitUntil: 'load' });
+    await page.waitForTimeout(Math.round(dur * 1000) + 250);
+    videoPath = await page.video()?.path();
+  } finally {
+    await context.close();
+  }
+
+  if (!videoPath) throw new Error('Playwright failed to record motion video');
+
+  runFFmpeg([
+    '-i', videoPath,
+    '-vf', `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p,setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=${dur.toFixed(3)},trim=duration=${dur.toFixed(3)},setpts=PTS-STARTPTS`,
+    '-c:v', 'libx264', '-crf', '19', '-preset', 'veryfast',
+    '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+    outPath,
+  ]);
+  await rm(recDir, { recursive: true, force: true });
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args[0] !== '--manifest' || !args[1]) {
+    console.error('Usage: node render_motion_scene.mjs --manifest <jobs.json>');
+    process.exit(1);
+  }
+  const jobs = JSON.parse(await readFile(args[1], 'utf8'));
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const job of jobs) {
+      await renderJob(job, browser);
+      console.log(JSON.stringify({ scene_id: job.scene_id, status: 'ok', path: resolve(job.output) }));
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

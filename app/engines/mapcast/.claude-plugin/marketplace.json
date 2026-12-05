@@ -1,0 +1,15 @@
+{
+  "name": "mapcast",
+  "description": "mapcast: animated map videos for explainers and Shorts, as a Claude Code plugin (skill + MCP server).",
+  "owner": {
+    "name": "21prnv"
+  },
+  "plugins": [
+    {
+      "name": "mapcast",
+      "source": "./",
+      "description": "Animated map videos and images: highlight countries on satellite imagery or paper maps.",
+      "version": "0.1.1"
+    }
+  ]
+}

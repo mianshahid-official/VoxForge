@@ -1,0 +1,1162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GIS One Map Animator — animated map videos</title>
+  <meta name="description" content="GIS One Map Animator — make an animated map video in your browser. Draw your route or use a GPX file, add signs, legs and camera moves, and download an MP4 up to 4K. Free, no account." />
+  <script>document.documentElement.classList.add('auth-locked');</script>
+  <style>html.auth-locked body > *:not(#auth-gate):not(script):not(style){visibility:hidden!important}html.auth-locked body{background:#0c0f14}</style>
+  <script>try{var t=localStorage.getItem('ma.theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme='dark';}</script>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;700;800;900&family=Lexend:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&family=Caveat:wght@600;700&family=Montserrat:wght@400;500;700;900&family=Poppins:wght@400;600;800&family=Oswald:wght@400;600&family=Bebas+Neue&family=Anton&family=Playfair+Display:ital,wght@0,600;0,800;1,600&family=Merriweather:wght@400;700&family=Lora:ital,wght@0,500;0,700;1,500&family=Roboto+Slab:wght@400;700&family=Raleway:wght@400;700;900&family=Space+Grotesk:wght@500;700&family=Cinzel:wght@500;800&family=Lobster&family=Pacifico&family=Dancing+Script:wght@600;700&family=Permanent+Marker&family=Special+Elite&family=Cairo:wght@400;700;900&family=Tajawal:wght@400;700;900&family=Noto+Sans+Devanagari:wght@400;700&family=Noto+Sans:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css" />
+  <link rel="stylesheet" href="css/app.css?v=66b9e9afe0" />
+  <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+  <script type="importmap">{"imports":{"three":"./js/vendor/three/three.module.js","./js/analysis.js":"./js/analysis.js?v=69bd131bba","./js/app.js":"./js/app.js?v=5a6037869b","./js/audio.js":"./js/audio.js?v=fb6c1d54de","./js/auth-config.js":"./js/auth-config.js?v=7282f38540","./js/auth.js":"./js/auth.js?v=eeae03344f","./js/autostory.js":"./js/autostory.js?v=c0b0e4f5eb","./js/branding.js":"./js/branding.js?v=0b919b0296","./js/editor.js":"./js/editor.js?v=8f70b1c8e2","./js/effects.js":"./js/effects.js?v=a13d225e98","./js/explosion.js":"./js/explosion.js?v=d6884a89a1","./js/export.js":"./js/export.js?v=7352793b52","./js/flood.js":"./js/flood.js?v=8268d2c5bc","./js/fx.js":"./js/fx.js?v=c090cc5eda","./js/geo.js":"./js/geo.js?v=dbd6ce2d46","./js/geoimage.js":"./js/geoimage.js?v=65671eaf8c","./js/gizmo.js":"./js/gizmo.js?v=1785d72544","./js/hazards.js":"./js/hazards.js?v=94e3249a3e","./js/home.js":"./js/home.js?v=942b65de51","./js/hud.js":"./js/hud.js?v=e93f65e4bd","./js/hudpack.js":"./js/hudpack.js?v=1aec2f9a59","./js/hudplus.js":"./js/hudplus.js?v=1739547b28","./js/importers.js":"./js/importers.js?v=e75c4d5891","./js/layers.js":"./js/layers.js?v=534c694c1b","./js/livesat.js":"./js/livesat.js?v=fb7d920329","./js/milhud.js":"./js/milhud.js?v=5a302e87df","./js/modelnames.js":"./js/modelnames.js?v=aed2d4c60f","./js/models3d.js":"./js/models3d.js?v=a47495a83c","./js/modes.js":"./js/modes.js?v=0a90e5ca0e","./js/network.js":"./js/network.js?v=f62b1e84d6","./js/news.js":"./js/news.js?v=8e45dfbb6c","./js/pcsat.js":"./js/pcsat.js?v=4317ae880c","./js/people.js":"./js/people.js?v=33344c6859","./js/place.js":"./js/place.js?v=755ead2024","./js/quickstart.js":"./js/quickstart.js?v=27555b72a3","./js/railsnap.js":"./js/railsnap.js?v=c53b965fac","./js/renderer.js":"./js/renderer.js?v=d1c7bb7000","./js/scene.js":"./js/scene.js?v=0eea64a4ad","./js/screenfx.js":"./js/screenfx.js?v=79b5b0b372","./js/services.js":"./js/services.js?v=401daf217e","./js/sfx.js":"./js/sfx.js?v=6162c55f18","./js/shapes.js":"./js/shapes.js?v=edbedf2cfe","./js/signs.js":"./js/signs.js?v=d5bbbc970b","./js/smartmap.js":"./js/smartmap.js?v=ed3f6191d4","./js/sprites.js":"./js/sprites.js?v=2708d6c048","./js/store.js":"./js/store.js?v=be0af7e1ab","./js/storyfx.js":"./js/storyfx.js?v=eb5327b7c7","./js/themes.js":"./js/themes.js?v=aaaf1994f3","./js/timeline-ui.js":"./js/timeline-ui.js?v=e622282d7b","./js/titles.js":"./js/titles.js?v=b7f6b57325","./js/trains3d.js":"./js/trains3d.js?v=bcf07c6cb0","./js/trees.js":"./js/trees.js?v=59817f00c1","./js/twin.js":"./js/twin.js?v=b11c502474","./js/ui.js":"./js/ui.js?v=d9acf25076","./js/videofx.js":"./js/videofx.js?v=eb6e2388e4","./js/vizfx.js":"./js/vizfx.js?v=fdec69c565","./js/wayback.js":"./js/wayback.js?v=019b7b0b78","./js/weather.js":"./js/weather.js?v=d47b3b1601"}}</script>
+</head>
+<body>
+
+<!-- ======================= HOME ======================= -->
+<div id="home" class="view home">
+  <header class="site-header">
+    <a class="brand" href="#/">
+      <img class="brand-logo" src="assets/logo-transparent.svg" alt="GIS One Mapping Lab" />
+      <span class="brand-text"><b>GIS One</b> Map Animator</span>
+    </a>
+    <nav>
+      <button class="link" data-modal="help-modal">How to</button>
+      <button class="link" data-modal="faq-modal">FAQ</button>
+      <button class="link" data-modal="about-modal">About</button>
+      <button class="theme-toggle" type="button" title="Light / dark theme" aria-label="Switch light or dark theme"><svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div class="hero-copy">
+      <p class="eyebrow">Animated map videos for travel films</p>
+      <h1>Turn your map into an animated map video</h1>
+      <p class="lede">Draw your route or drop in a GPX file, add signs and a camera move, and download it as an MP4 video, up to 4K, ready for your editor.</p>
+      <form class="create" id="create-form" autocomplete="off">
+        <input id="create-name" type="text" maxlength="60" placeholder="Name your project, e.g. Alps by motorcycle" />
+        <button class="btn primary" type="submit">Create project</button>
+      </form>
+      <button class="av-cta" type="button" data-autovideo><span class="av-spark">✨</span><span><b>Auto video</b><small>Describe it in one sentence — e.g. “Train collision at Urda on the Madrid–Seville line, 28 October 2026” — and get a finished video.</small></span><i>→</i></button>
+      <p class="small muted">Have a project file? <button class="link strong" id="home-open">Open it</button> or drop it on this page.</p>
+      <ul class="checks">
+        <li>Free</li><li>No account</li><li>MP4 video up to 4K</li>
+      </ul>
+      <p class="credit">Map creator by – <b>Tri Le</b></p>
+    </div>
+    <div class="hero-demo">
+      <div class="demo-frame">
+        <div id="demo-map"></div>
+        <canvas id="demo-overlay"></canvas>
+      </div>
+      <div class="demo-caption">
+        <span><i class="rec"></i> Demo · <span id="demo-scene">Scene 1</span></span>
+        <button class="link strong" id="try-demo">Try it in the editor →</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="quick" id="quick-section">
+    <div class="section-head"><h2>Quick start project</h2><span class="muted small">Pick a camera move, add places by name, coordinates, map clicks or a point file</span></div>
+    <div class="quick-grid" id="quick-grid"></div>
+  </section>
+
+  <section class="projects" id="projects-section">
+    <div class="section-head"><h2>Your projects</h2><span class="muted small" id="projects-count"></span></div>
+    <div class="project-grid" id="project-grid"></div>
+  </section>
+
+  <section class="features">
+    <div class="feature"><h3>Draw or use GPX</h3><p>Click points on the map, or drop a GPX, KML or IGC file from your watch, bike computer, phone or Google My Maps.</p></div>
+    <div class="feature"><h3>Maps that fit the trip</h3><p>Classic, Offroad, Dark, Satellite, Treasure and many more themes, with terrain shading and 3D mountains.</p></div>
+    <div class="feature"><h3>Signs and legs</h3><p>Put signs along the way, and switch from motorcycle to ferry to plane, each leg with its own line and symbol.</p></div>
+    <div class="feature"><h3>Export up to 4K</h3><p>An MP4 made right in your browser, at 1080p, 2K or 4K, ready for your video editor. Nothing is uploaded.</p></div>
+  </section>
+
+  <footer class="site-footer">
+    <p class="credit">GIS One Map Animator · Map creator by – <b>Tri Le</b></p>
+    Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Tiles <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · Imagery Esri · Terrain AWS Terrain Tiles · Search <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a> · Routing <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS OSRM</a> &amp; Valhalla
+  </footer>
+  <div class="drop-veil" id="drop-veil"><div>Drop your project or route file</div></div>
+</div>
+
+<!-- ======================= EDITOR ======================= -->
+<div id="editor" class="view editor" hidden>
+  <header class="ed-top">
+    <div class="ed-project">
+      <a class="back" href="#/"><img class="ed-logo" src="assets/favicon.svg" alt="" /> ← Projects</a>
+      <input id="project-name" class="project-name" maxlength="60" aria-label="Project name" />
+    </div>
+    <div class="ed-scenes">
+      <span class="label-caps">Scenes</span>
+      <div class="scene-tabs" id="scene-tabs"></div>
+      <button class="btn dashed sm" id="new-scene">+ New scene</button>
+    </div>
+    <div class="ed-top-right">
+      <button class="theme-toggle" type="button" title="Light / dark theme" aria-label="Switch light or dark theme"><svg class="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6l1.6 1.6M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg><svg class="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button>
+      <button class="btn sm av-top" type="button" data-autovideo title="Build a whole video from one sentence">✨ Auto video</button>
+      <button class="link" data-modal="help-modal">Help</button>
+      <button class="btn ghost sm" id="save-file" title="Download the project file">Save file</button>
+    </div>
+  </header>
+
+  <div class="ed-bar">
+    <button class="side-toggle" id="side-toggle" type="button" title="Hide / show the side panel" aria-label="Hide or show the side panel"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
+    <nav class="stepper" id="stepper">
+      <button data-step="route"><i>1</i>Route</button>
+      <button data-step="layers"><i>2</i>Layers</button>
+      <button data-step="look"><i>3</i>Look</button>
+      <button data-step="signs"><i>4</i>Signs</button>
+      <button data-step="camera"><i>5</i>Camera</button>
+      <button data-step="export"><i>6</i>Preview &amp; export</button>
+    </nav>
+    <div class="bar-right">
+    <label class="res-select" title="Video resolution">
+      <select id="resolution-top">
+        <option value="480">SD 480p</option><option value="720">HD 720p</option><option value="1080">Full HD 1080p</option><option value="1440">2K 1440p</option><option value="2160">4K 2160p</option>
+      </select>
+    </label>
+    <label class="aspect-select">
+      <svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/></svg>
+      <select id="aspect">
+        <option value="16:9">16:9 Landscape</option>
+        <option value="9:16">9:16 Portrait</option>
+        <option value="1:1">1:1 Square</option>
+        <option value="4:5">4:5 Portrait</option>
+        <option value="4:3">4:3 Classic</option>
+        <option value="21:9">21:9 Cinema</option>
+      </select>
+    </label>
+    </div>
+  </div>
+
+  <div class="ed-main">
+    <aside class="ed-side" id="side">
+      <!-- ROUTE -->
+      <section class="step-page" data-page="route">
+        <h2>Make the route</h2>
+        <p class="sub">This is the line your video will draw. A route is optional.</p>
+        <button class="no-route" id="skip-route" type="button"><b>No route needed?</b><span>Add points, symbols, boundaries, 3D models, blasts or text straight away →</span></button>
+        <div class="choice-cards">
+          <button class="choice active" id="route-draw">
+            <svg viewBox="0 0 24 24"><path d="M3 17c4-8 7 2 10-5s5-6 8-7"/></svg>
+            <b>Draw it</b><small>Click on the map to place points</small>
+          </button>
+          <button class="choice" id="route-file">
+            <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg>
+            <b>Use a route file</b><small>GPX, Google My Maps or Earth (KML, KMZ), a flight log (IGC) or GeoJSON.</small>
+          </button>
+        </div>
+        <div class="stats">
+          <div><span>Points</span><b id="stat-points">0</b></div>
+          <div><span>Distance</span><b id="stat-dist">0 km</b></div>
+        </div>
+        <div class="btn-row">
+          <button class="btn sm" id="make-smooth">Make it smooth</button>
+          <button class="btn sm" id="reverse-route">Reverse route</button>
+          <button class="btn sm" id="undo-btn">Undo</button>
+          <button class="btn sm" id="clear-route">Clear route</button>
+        </div>
+        <details class="howto" open>
+          <summary>How to draw</summary>
+          <ol>
+            <li><b>Click</b> to place points. The line curves smoothly through them by itself.</li>
+            <li><b>Click on the line</b> to add a point in between.</li>
+            <li><b>Double-click a point</b> to make it a sharp corner with straight lines. Double-click again to curve it.</li>
+            <li><b>Drag a point</b> to move it.</li>
+            <li><b>Click a point</b> for more: pause here, split the leg, or delete it.</li>
+            <li><b>Legs</b> (top right) set how you travel: walk, car, ferry, plane… Add a new leg to switch.</li>
+          </ol>
+        </details>
+      </section>
+
+      <!-- LAYERS -->
+      <section class="step-page" data-page="layers">
+        <h2>Add map layers</h2>
+        <p class="sub">Boundaries, areas, floods, lines, points and text — each animates on its own time.</p>
+        <div class="seg" id="lp-tabs" role="tablist">
+          <button data-pane="add" class="active" role="tab"><span>＋</span> Add</button>
+          <button data-pane="list" role="tab">Layers <b id="layer-count-tab">0</b></button>
+        </div>
+        <div class="lp-pane active" data-pane="add">
+        <div class="lp-search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="add-search" placeholder="Search layers — route, cyclone, train…" autocomplete="off" /><kbd title="Quick add">/</kbd></div>
+        <div class="popular" id="popular">
+          <span class="pop-l">Popular</span>
+          <button type="button" data-proxy='#add-layer [data-add="point"]'>📍 Point</button>
+          <button type="button" data-proxy='#add-layer [data-add="area"]'>▰ Area</button>
+          <button type="button" data-proxy='#add-layer [data-add="label"]'>T Text</button>
+          <button type="button" data-proxy='#add-net [data-add="netroute"]:not([data-preset])'>⤳ Route A → B</button>
+          <button type="button" data-proxy='#add-net [data-add="servicearea"]'>🚗 Drive-time area</button>
+          <button type="button" data-proxy='#add-titles [data-look="opener"]'>🎬 Title</button>
+          <button type="button" data-proxy="#find-boundary">⬡ Find a boundary</button>
+        </div>
+        <p class="add-empty muted small" id="add-empty" hidden>Nothing matches — try another word.</p>
+        <details class="add-sec" data-sec="draw-or-place" open>
+          <summary><span class="sec-ico">✏️</span><span class="sec-t">Draw or place</span><em>10</em></summary>
+        <div class="add-grid" id="add-layer">
+          <button data-add="boundary"><i>⬡</i>Boundary</button>
+          <button data-add="area"><i>▰</i>Area</button>
+          <button data-add="flood"><i>🌊</i>Flood</button>
+          <button data-add="line"><i>╱</i>Line</button>
+          <button data-add="point"><i>◉</i>Point</button>
+          <button data-add="symbol"><i>✨</i>Animated symbol</button>
+          <button data-add="label"><i>T</i>Text on map</button>
+          <button data-add="caption"><i>▭</i>Caption</button>
+          <button data-add="freehand"><i>✎</i>Freehand</button>
+          <button data-add="freearea"><i>✐</i>Freehand area</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="network-analysis" open>
+          <summary><span class="sec-ico">🧭</span><span class="sec-t">Network analysis</span><em>11</em></summary>
+        <div class="add-grid fx" id="add-net">
+          <button data-add="servicearea" data-preset='{"mode":"car","breaks":"5, 10, 15"}'><i>🚗</i>Drive-time area</button>
+          <button data-add="servicearea" data-preset='{"mode":"foot","breaks":"5, 10, 15","ramp":"ocean"}'><i>🚶</i>Walk-time area</button>
+          <button data-add="servicearea" data-preset='{"mode":"bike","breaks":"10, 20, 30","ramp":"purple"}'><i>🚲</i>Cycle-time area</button>
+          <button data-add="servicearea" data-preset='{"mode":"buffer","breaks":"1, 3, 5","ramp":"neon","icon":"📍"}'><i>◎</i>Buffer rings</button>
+          <button data-add="netroute"><i>⤳</i>Route A → B (car, bike, walk)</button>
+          <button data-add="netroute" data-preset='{"car":true,"bike":false,"foot":false,"train":true,"plane":true,"title":"Car vs train vs plane"}'><i>✈</i>Car vs train vs plane</button>
+          <button data-add="netroute" data-preset='{"car":false,"bike":false,"foot":true,"title":"Walking route"}'><i>👣</i>Walking route</button>
+          <button data-add="odflow"><i>⇶</i>OD flows (arcs)</button>
+          <button data-add="odflow" data-preset='{"path":"road","labels":"time","color":"#ffd23f","colorTo":"#ff6b35"}'><i>🛣</i>OD on real roads</button>
+          <button data-add="geofence"><i>⛔</i>Geofence alert</button>
+          <button data-add="geofence" data-preset='{"rule":"allowed","name":"Delivery area","fenceColor":"#2979ff","icon":"🛵","asset":"Rider 12"}'><i>🛵</i>Leaves allowed zone</button>
+        </div>
+        <p class="muted small add-note">Real roads and paths from OpenStreetMap (FOSSGIS routing). Results are saved in the project.</p>
+        </details>
+        <details class="add-sec" data-sec="smart-maps">
+          <summary><span class="sec-ico">📊</span><span class="sec-t">Smart maps (data story)</span><em>10</em></summary>
+        <div class="add-grid fx" id="add-smart">
+          <button data-add="nightroads"><i>🌃</i>Night roads map</button>
+          <button data-add="smartmap" data-preset='{"mode":"cells","ramp":"blue","anim":"wipe"}'><i>🟦</i>Population mosaic</button>
+          <button data-add="smartmap" data-preset='{"mode":"glow","ramp":"orange","anim":"fade","opacity":0.9}'><i>🟠</i>Income hot spots</button>
+          <button data-add="smartmap" data-preset='{"mode":"rings","ramp":"white","anim":"pop"}'><i>⚪</i>Potential sites</button>
+          <button data-add="smartmap" data-preset='{"mode":"reach","ramp":"green","anim":"grow","opacity":0.85}'><i>🟩</i>Drive-time areas</button>
+          <button data-add="smartmap" data-preset='{"mode":"halo","ramp":"yellow","anim":"grow","opacity":0.95}'><i>✳</i>Projected revenue</button>
+          <button data-add="smartmap" data-preset='{"mode":"heat","ramp":"orange","anim":"fade"}'><i>🔥</i>Heat map</button>
+          <button data-add="smartmap" data-preset='{"mode":"circles","ramp":"purple","anim":"pop"}'><i>🟣</i>Sized circles</button>
+          <button data-add="legend"><i>◎</i>Animated legend</button>
+          <button data-add="infocard"><i>🪧</i>3D info card</button>
+        </div>
+        <p class="muted small add-note">Draw the region once — every next smart map reuses it and its data. Load your own CSV / GeoJSON in the layer settings.</p>
+        </details>
+        <details class="add-sec" data-sec="digital-twin">
+          <summary><span class="sec-ico">🏙</span><span class="sec-t">Digital twin</span><em>14</em></summary>
+        <div class="add-grid fx" id="add-twin">
+          <button data-add="twin" data-preset='{"look":"clay"}'><i>🏙</i>Digital twin city (white)</button>
+          <button data-add="twin" data-preset='{"look":"hologram"}'><i>💠</i>Hologram city</button>
+          <button data-add="twin" data-preset='{"look":"blueprint"}'><i>📐</i>Blueprint city</button>
+          <button data-add="twin" data-preset='{"look":"gold"}'><i>✨</i>Night gold city</button>
+          <button data-add="twin" data-preset='{"look":"magenta","title":"DOWNTOWN"}'><i>🌆</i>Magenta towers city</button>
+          <button data-add="twin" data-preset='{"look":"heat","title":"BUILDING HEIGHTS"}'><i>📊</i>Building heights (data)</button>
+          <button data-add="twin" data-preset='{"look":"hologram","buildings":false,"footprints":false,"hud":false,"pulses":6,"title":"TRAFFIC"}'><i>🚦</i>Traffic light trails</button>
+          <button data-add="sensor"><i>📡</i>Live data card</button>
+          <button data-add="sensor" data-preset='{"title":"Air quality","values":"PM2.5: 18 µg/m³\nNO₂: 24 ppb\nAQI: 46","icon":"🌫","color":"#2ecc71"}'><i>🌫</i>Air-quality sensor</button>
+          <button data-add="sensor" data-preset='{"title":"Traffic","values":"Vehicles per hour: 2140\nAverage speed: 47 km/h\nCongestion: 32 %","icon":"🚦","color":"#ffb547"}'><i>🚗</i>Traffic counter</button>
+          <button data-add="model3dpath" data-source="builtin:airliner" data-preset='{"motion":"takeoff","sizeMode":"real","size":1}'><i>🛫</i>Plane taking off</button>
+          <button data-add="model3dpath" data-source="builtin:airliner" data-preset='{"motion":"landing","sizeMode":"real","size":1}'><i>🛬</i>Plane landing</button>
+          <button data-add="model3dpath" data-source="builtin:containership" data-preset='{"sizeMode":"real","size":1}'><i>🚢</i>Ship arriving at port</button>
+          <button data-add="odflow" data-preset='{"color":"#38e1ff","colorTo":"#7c4dff","table":false,"labels":"none"}'><i>🔗</i>Data links</button>
+        </div>
+        <p class="muted small add-note">Uses the real buildings and roads from OpenStreetMap — zoom in to a city (zoom 14+) and tilt the camera. Works with vector map themes such as Dark.</p>
+        </details>
+        <details class="add-sec" data-sec="people-and-crowds">
+          <summary><span class="sec-ico">🧍</span><span class="sec-t">People &amp; crowds</span><em>9</em></summary>
+        <div class="add-grid fx" id="add-people">
+          <button data-add="crowd"><i>🧑‍🤝‍🧑</i>Crowd</button>
+          <button data-add="crowdline" data-preset='{"behaviour":"march","look":"protest","count":220,"width":16}'><i>🪧</i>Protest march</button>
+          <button data-add="crowd" data-preset='{"behaviour":"gather","count":220,"radius":120}'><i>🫂</i>People gathering</button>
+          <button data-add="crowd" data-preset='{"behaviour":"flee","count":140,"radius":30}'><i>🏃</i>People running away</button>
+          <button data-add="crowdarea" data-preset='{"behaviour":"walk","count":90}'><i>🚶</i>People walking (area)</button>
+          <button data-add="crowdline" data-preset='{"behaviour":"march","look":"police","count":40,"width":5,"speed":0.6}'><i>🛡</i>Police line</button>
+          <button data-add="crowdline" data-preset='{"behaviour":"march","look":"soldiers","count":60,"width":8}'><i>🪖</i>Soldiers marching</button>
+          <button data-add="crowdarea" data-preset='{"behaviour":"walk","look":"medics","count":30}'><i>⛑</i>Rescue teams</button>
+          <button data-add="crowd" data-preset='{"behaviour":"walk","look":"cartoon","count":24,"radius":30,"exaggerate":6}'><i>😀</i>Cartoon characters</button>
+        </div>
+        <p class="muted small add-note">Tilt the camera to see people standing up. “Make people bigger” keeps them visible when zoomed out.</p>
+        </details>
+        <details class="add-sec" data-sec="hazard-zones">
+          <summary><span class="sec-ico">☢</span><span class="sec-t">Hazard zones</span><em>8</em></summary>
+        <div class="add-grid fx" id="add-hazard">
+          <button data-add="blastzone" data-preset='{"mode":"nuclear","yieldKt":15}'><i>☢</i>Nuclear blast zones</button>
+          <button data-add="blastzone" data-preset='{"mode":"explosion","tons":2,"flash":false}'><i>💥</i>Explosion perimeter</button>
+          <button data-add="blastzone" data-preset='{"mode":"custom","fireball":false}'><i>◎</i>Danger rings (my radii)</button>
+          <button data-add="blastzone" data-preset='{"mode":"nuclear","yieldKt":100,"buildings":"only"}'><i>🏚</i>Blast + buildings hit</button>
+          <button data-add="wildfire"><i>🔥</i>Wildfire spread</button>
+          <button data-add="deforest"><i>🪓</i>Deforestation</button>
+          <button data-add="affected"><i>🏢</i>Affected buildings (radius)</button>
+          <button data-add="affectedarea"><i>⬡</i>Affected buildings (area)</button>
+        </div>
+        <p class="muted small add-note">Building highlights use the real buildings from OpenStreetMap — zoom in to a city (zoom 14+). Blast radii are approximate, for illustration.</p>
+        </details>
+        <details class="add-sec" data-sec="imagery">
+          <summary><span class="sec-ico">🛰</span><span class="sec-t">Imagery &amp; remote sensing</span><em>16</em></summary>
+        <div class="add-grid fx" id="add-img">
+          <button data-add="image"><i>🖼</i>Georeferenced image</button>
+          <button data-add="compare"><i>◐</i>Before / after</button>
+          <button data-add="timeseries"><i>🗓</i>Images through time</button>
+          <button data-add="wayback"><i>🛰</i>Satellite through time</button>
+          <button data-add="pc" data-col="sentinel-2-l2a"><i>🪟</i>Sentinel-2 real scenes (Planetary Computer)</button>
+          <button data-add="pc" data-col="sentinel-1-rtc"><i>📡</i>Sentinel-1 radar real scenes (Planetary Computer)</button>
+          <button data-add="pc" data-col="landsat-c2-l2"><i>🛰</i>Landsat real scenes (Planetary Computer)</button>
+          <button data-add="sentinel" data-sat="s2_true"><i>🟩</i>Sentinel-2 by date</button>
+          <button data-add="sentinel" data-sat="s1_esri"><i>📡</i>Sentinel-1 radar (SAR)</button>
+          <button data-add="sentinel" data-sat="s2_cloudless"><i>🌍</i>Sentinel-2 cloudless (yearly)</button>
+          <button data-add="sentinel" data-sat="cdse_s1"><i>🇪🇺</i>Copernicus Browser (S1 / S2)</button>
+          <button data-add="geovideo"><i>📹</i>Video on the map (georeferenced)</button>
+          <button data-add="oilspill" data-preset='{"look":"outline","sar":true}'><i>🛢</i>Oil spill (SAR analysis)</button>
+          <button data-add="oilspill" data-preset='{"look":"slick","vessel":true,"label":"OIL SLICK"}'><i>⚫</i>Oil slick from a ship</button>
+          <button data-add="oilspill" data-preset='{"look":"sheen","vessel":false,"drift":true}'><i>🌈</i>Oil sheen (rainbow)</button>
+          <button data-add="oilspill" data-preset='{"look":"thickness","label":"OIL SPILL","card":true}'><i>◉</i>Oil thickness zones</button>
+        </div>
+        <p class="muted small add-note">Images: PNG/JPG (with a .pgw/.jgw/.wld world file), GeoTIFF (e.g. a Sentinel scene downloaded from Copernicus Browser), or KML/KMZ ground overlays — or any picture you line up by hand. Videos on the map: MP4 / WebM, line up the four corners.</p>
+        </details>
+        <details class="add-sec" data-sec="3d-models-and-city">
+          <summary><span class="sec-ico">🧊</span><span class="sec-t">3D models &amp; city</span><em>12</em></summary>
+        <div class="add-grid fx" id="add-3d">
+          <button data-add="collision" data-a="builtin:hst" data-b="builtin:hst" data-scenario="headon"><i>💥</i>Train collision (head-on)</button>
+          <button data-add="collision" data-a="builtin:hst" data-b="builtin:hst" data-scenario="sideswipe"><i>🚄</i>Train derails into another</button>
+          <button data-add="collision" data-a="builtin:hst" data-b="builtin:hst" data-scenario="rearend"><i>🚅</i>Train rear-end crash</button>
+          <button data-add="collision" data-a="builtin:car" data-b="builtin:truck"><i>🚗</i>Car crash</button>
+          <button data-add="collision" data-a="builtin:containership" data-b="builtin:tanker"><i>🚢</i>Ship collision</button>
+          <button data-add="city3d"><i>🏙</i>3D city (draw area)</button>
+          <button data-add="model3dpath" data-source="builtin:hst"><i>🚆</i>3D high-speed train on a track</button>
+          <button data-add="model3dpath" data-source="builtin:bomber"><i>✈</i>3D bomber flight</button>
+          <button data-add="model3dpath" data-source="builtin:containership"><i>⛴</i>3D ship voyage</button>
+          <button data-add="model3dpath" data-source="builtin:nasa_globalhawk"><i>🛩</i>Global Hawk drone (realistic)</button>
+          <button data-add="model3d" data-source="builtin:nasa_goes"><i>🛰</i>GOES satellite (realistic)</button>
+          <button data-add="model3d" data-source="builtin:skyscraper"><i>🏢</i>Skyscraper</button>
+          <button data-add="model3d" data-source="builtin:windturbine"><i>🌬</i>Wind turbine</button>
+          <button data-add="model3d" data-source="builtin:oilrig"><i>🛢</i>Oil rig</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="nature">
+          <summary><span class="sec-ico">🌳</span><span class="sec-t">Nature</span><em>2</em></summary>
+        <div class="add-grid fx" id="add-nature">
+          <button data-add="trees"><i>🌳</i>Trees (forest area)</button>
+          <button data-add="treerow"><i>🌴</i>Tree row (along a line)</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="weather">
+          <summary><span class="sec-ico">🌀</span><span class="sec-t">Weather</span><em>18</em></summary>
+        <div class="add-grid fx" id="add-weather">
+          <button data-add="cyclone"><i>🌀</i>Cyclone track</button>
+          <button data-add="pressure" data-type="L"><i style="color:#e0322f;font-weight:900">L</i>Low pressure</button>
+          <button data-add="pressure" data-type="H"><i style="color:#2f6fe0;font-weight:900">H</i>High pressure</button>
+          <button data-add="front" data-type="cold"><i style="color:#2f6fe0">▲</i>Cold front</button>
+          <button data-add="front" data-type="warm"><i style="color:#e0322f">◗</i>Warm front</button>
+          <button data-add="front" data-type="occluded"><i style="color:#8e44ad">▲</i>Occluded front</button>
+          <button data-add="liveweather"><i>📡</i>Live weather now</button>
+          <button data-add="livesat"><i>🛰</i>Live satellite (GOES / Meteosat)</button>
+          <button data-add="radar"><i>📶</i>Live rain radar</button>
+          <button data-add="wxpoint"><i>⛅</i>City weather</button>
+          <button data-add="wxfield" data-field="temp"><i>🌡</i>Temperature</button>
+          <button data-add="wxfield" data-field="rain"><i>🌧</i>Rainfall radar</button>
+          <button data-add="wxfield" data-field="wind"><i>🌬</i>Wind</button>
+          <button data-add="wxfield" data-field="humidity"><i>💧</i>Humidity</button>
+          <button data-add="forecast" data-look="days"><i>📅</i>Forecast (days)</button>
+          <button data-add="forecast" data-look="cities"><i>🏙</i>Cities forecast</button>
+          <button data-add="forecast" data-look="now"><i>☀</i>Current weather</button>
+          <button data-add="forecast" data-look="warning"><i>⚠</i>Weather warning</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="titles-and-tv-news">
+          <summary><span class="sec-ico">🎬</span><span class="sec-t">Titles &amp; TV news</span><em>13</em></summary>
+        <div class="add-grid fx" id="add-titles">
+          <button data-add="title" data-look="opener"><i>🎬</i>Opening title</button>
+          <button data-add="title" data-look="cinematic"><i>✦</i>Cinematic title</button>
+          <button data-add="title" data-look="glitch"><i>▚</i>Glitch title</button>
+          <button data-add="title" data-look="chapter"><i>Ⅰ</i>Chapter card</button>
+          <button data-add="title" data-look="explainer"><i>▌</i>News explainer panel</button>
+          <button data-add="title" data-look="location"><i>⌖</i>Location stamp</button>
+          <button data-add="title" data-look="credits"><i>≡</i>Rolling credits</button>
+          <button data-add="title" data-look="quote"><i>❝</i>Quote</button>
+          <button data-add="title" data-look="ending"><i>■</i>End title</button>
+          <button data-add="news" data-look="bug"><i>📺</i>Channel logo</button>
+          <button data-add="news" data-look="live"><i>●</i>LIVE badge</button>
+          <button data-add="news" data-look="breaking"><i>⚡</i>Breaking news</button>
+          <button data-add="news" data-look="headline"><i>▭</i>News lower third</button>
+          <button data-add="hudtext" data-look="ticker"><i>⇆</i>News ticker</button>
+          <button data-add="hudtext" data-look="ticker" data-ts="red"><i>⇆</i>Red news band</button>
+          <button data-add="hudtext" data-look="ticker" data-ts="navy"><i>⇆</i>Navy &amp; gold ticker</button>
+          <button data-add="hudtext" data-look="ticker" data-ts="white"><i>⇆</i>White ticker</button>
+          <button data-add="hudtext" data-look="ticker" data-ts="twoline"><i>☰</i>Headline + ticker</button>
+          <button data-add="hudtext" data-look="ticker" data-ts="flip"><i>⇅</i>Rolling headlines</button>
+          <button data-add="hudtext" data-look="ticker" data-ts="flash"><i>⚡</i>Breaking crawl</button>
+          <button data-add="hudtext" data-look="ticker" data-ts="finance"><i>📈</i>Stock ticker</button>
+          <button data-add="hudtext" data-look="ticker" data-ts="sports"><i>⚽</i>Sports scores</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="effects-and-video">
+          <summary><span class="sec-ico">🎞</span><span class="sec-t">Effects &amp; video</span><em>13</em></summary>
+        <div class="add-grid fx" id="add-effects">
+          <button data-add="video"><i>▶</i>Video</button>
+          <button data-add="video" data-key="green"><i>🟩</i>Green-screen video (presenter)</button>
+          <button data-add="effect" data-look="grain"><i>░</i>Film grain</button>
+          <button data-add="effect" data-look="oldfilm"><i>🎞</i>Old film</button>
+          <button data-add="effect" data-look="vhs"><i>📼</i>VHS</button>
+          <button data-add="effect" data-look="hologram"><i>✦</i>Hologram projection</button>
+          <button data-add="effect" data-look="glitch"><i>▚</i>Glitch</button>
+          <button data-add="effect" data-look="chroma"><i>◑</i>Colour split</button>
+          <button data-add="effect" data-look="lightleak"><i>☀</i>Light leak</button>
+          <button data-add="effect" data-look="flash"><i>⚡</i>Flash</button>
+          <button data-add="effect" data-look="shake"><i>〰</i>Camera shake</button>
+          <button data-add="effect" data-look="focus"><i>◎</i>Focus pull</button>
+          <button data-add="effect" data-look="rain"><i>🌧</i>Rain</button>
+          <button data-add="effect" data-look="snow"><i>❄</i>Snow</button>
+          <button data-add="effect" data-look="fog"><i>🌫</i>Fog</button>
+          <button data-add="effect" data-look="storm"><i>⛈</i>Thunderstorm</button>
+          <button data-add="effect" data-look="lightning"><i>⚡</i>Lightning</button>
+          <button data-add="effect" data-look="hail"><i>🧊</i>Hail</button>
+          <button data-add="effect" data-look="blizzard"><i>🌨</i>Blizzard</button>
+          <button data-add="effect" data-look="leaves"><i>🍂</i>Falling leaves</button>
+          <button data-add="effect" data-look="petals"><i>🌸</i>Blossom petals</button>
+          <button data-add="effect" data-look="embers"><i>🔥</i>Rising embers</button>
+          <button data-add="effect" data-look="ash"><i>🌋</i>Falling ash</button>
+          <button data-add="effect" data-look="sandstorm"><i>🏜</i>Sandstorm</button>
+          <button data-add="effect" data-look="mist"><i>🌁</i>Drifting mist</button>
+          <button data-add="effect" data-look="sunrays"><i>🌤</i>Sun rays</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="space-and-defence">
+          <summary><span class="sec-ico">🚀</span><span class="sec-t">Space &amp; defence</span><em>13</em></summary>
+        <div class="add-grid fx" id="add-fx">
+          <button data-add="satellite"><i>🛰️</i>Satellite pass</button>
+          <button data-add="iss"><i>🛰</i>ISS orbit</button>
+          <button data-add="launch"><i>🚀</i>Launch site</button>
+          <button data-add="vehicle"><i>⛴</i>3D vehicle</button>
+          <button data-add="trajectory"><i>➶</i>Missile / drone</button>
+          <button data-add="strike"><i>💥</i>Blast</button>
+          <button data-add="bombing"><i>✈</i>Bombing run</button>
+          <button data-add="capture"><i>⚑</i>Capture area</button>
+          <button data-add="target"><i>◎</i>Target marker</button>
+          <button data-add="model3d"><i>🧊</i>3D model</button>
+          <button data-add="model3dpath"><i>✈️</i>3D model on a path</button>
+          <button data-add="videofx"><i>🎞</i>Effect clip (video)</button>
+          <button id="upload-model-btn" type="button"><i>⇪</i>Upload GLB / glTF</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="shapes">
+          <summary><span class="sec-ico">⬢</span><span class="sec-t">Shapes</span><em>15</em></summary>
+        <div class="add-grid fx" id="add-shapes">
+          <button data-add="shape" data-name="Rectangle" data-preset='{"type":"rect"}'><i>▭</i>Rectangle</button>
+          <button data-add="shape" data-name="Rounded rectangle" data-preset='{"type":"rounded","fill":"#1d1aa6","fillOpacity":0.85,"stroke":"#ffffff","strokeWidth":0}'><i>▢</i>Rounded rectangle</button>
+          <button data-add="shape" data-name="Circle" data-preset='{"type":"circle","w":0.16,"fill":"#ff3b30","fillOpacity":0.2}'><i>◯</i>Circle</button>
+          <button data-add="shape" data-name="Ellipse" data-preset='{"type":"ellipse","w":0.3,"h":0.2}'><i>⬭</i>Ellipse</button>
+          <button data-add="shape" data-name="Triangle" data-preset='{"type":"triangle","w":0.16,"h":0.24}'><i>△</i>Triangle</button>
+          <button data-add="shape" data-name="Diamond" data-preset='{"type":"diamond","w":0.14,"h":0.24}'><i>◇</i>Diamond</button>
+          <button data-add="shape" data-name="Hexagon" data-preset='{"type":"hexagon","w":0.16,"fill":"#2f9e44","fillOpacity":0.25,"stroke":"#5cff8f"}'><i>⬡</i>Hexagon</button>
+          <button data-add="shape" data-name="Polygon" data-preset='{"type":"polygon","sides":5,"w":0.16}'><i>⬠</i>Polygon</button>
+          <button data-add="shape" data-name="Star" data-preset='{"type":"star","w":0.16,"fill":"#ffd23f","fillOpacity":0.9,"stroke":"#ffffff","strokeWidth":2,"anim":"spin"}'><i>☆</i>Star</button>
+          <button data-add="shape" data-name="Ring" data-preset='{"type":"ring","w":0.18,"inner":0.75,"fill":"#ff3b30","fillOpacity":0.9,"strokeWidth":0,"pulse":true}'><i>◎</i>Ring</button>
+          <button data-add="shape" data-name="Line" data-preset='{"type":"line","w":0.3,"strokeWidth":4}'><i>╱</i>Line</button>
+          <button data-add="shape" data-name="Arrow" data-preset='{"type":"arrow","w":0.25,"strokeWidth":5,"stroke":"#ffd23f"}'><i>➜</i>Arrow</button>
+          <button data-add="shape" data-name="Cross / plus" data-preset='{"type":"cross","w":0.1,"h":0.16,"fill":"#ffffff","fillOpacity":0.9,"strokeWidth":0}'><i>✚</i>Cross / plus</button>
+          <button data-add="shape" data-name="Corner brackets" data-preset='{"type":"bracket","w":0.3,"h":0.3,"strokeWidth":4}'><i>⌜</i>Corner brackets</button>
+          <button data-add="shape" data-name="Dashed highlight box" data-preset='{"type":"rounded","radius":10,"fillOpacity":0.08,"fill":"#ffd23f","stroke":"#ffd23f","dash":"marching","strokeWidth":3,"glow":true}'><i>▭</i>Dashed highlight box</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="story-and-text">
+          <summary><span class="sec-ico">💬</span><span class="sec-t">Story &amp; text callouts</span><em>25</em></summary>
+        <div class="add-grid fx" id="add-story">
+          <button data-add="newsbox"><i>▬</i>Text: year + banner</button>
+          <button data-add="newsbox" data-name="Text card" data-preset='{"look":"card","title":"Flash flood","text":"A severe flash flood affected parts of Nepal in August 2026.","position":"top-left"}'><i>🌐</i>Text: card with globe</button>
+          <button data-add="newsbox" data-name="Date stamp" data-preset='{"look":"date","title":"2026 - 07 - 30"}'><i>📅</i>Text: digital date</button>
+          <button data-add="newsbox" data-name="Source" data-preset='{"look":"source","title":"Source: Vantor"}'><i>©</i>Text: source credit</button>
+          <button data-add="zoomframe"><i>⧉</i>Zoom frame (photo / video)</button>
+          <button data-add="tracklabel"><i>🏷</i>Moving label (follows an object)</button>
+          <button data-add="tracklabel" data-preset='{"look":"callout","text":"{name}\nSPD {speed}\nALT {alt}\nHDG {heading}"}'><i>📟</i>Moving data box (speed, altitude)</button>
+          <button data-add="tracklabel" data-preset='{"look":"hud","text":"{name}\n{speed}\n{lat} {lon}","color":"#39ff88"}'><i>⌖</i>Moving target tracker</button>
+          <button data-add="textcallout"><i>╲_</i>Callout: leader line</button>
+          <button data-add="textcallout" data-preset='{"look":"box"}'><i>▌</i>Callout: box</button>
+          <button data-add="textcallout" data-preset='{"look":"bubble","bg":"#ffffff","title":"Here","text":"Trains collided at this crossing"}'><i>💬</i>Callout: speech bubble</button>
+          <button data-add="textcallout" data-preset='{"look":"number","number":"1","title":"First impact"}'><i>①</i>Callout: numbered</button>
+          <button data-add="textcallout" data-preset='{"look":"bracket","title":"Snares Island","text":"48.0° S · 166.6° E"}'><i>⌊</i>Callout: bracket</button>
+          <button data-add="textcallout" data-preset='{"look":"pill","icon":"🚆","title":"Line closed","text":""}'><i>⬭</i>Callout: pill with icon</button>
+          <button data-add="linecallout"><i>⌐</i>Callout: lines to boxes</button>
+          <button data-add="photofx"><i>🎠</i>Photo carousel</button>
+          <button data-add="photofx" data-preset='{"look":"fan"}'><i>🂠</i>Photo fan</button>
+          <button data-add="photofx" data-preset='{"look":"helix"}'><i>🧬</i>Photo helix</button>
+          <button data-add="photofx" data-preset='{"look":"orbit"}'><i>🪐</i>Photo orbit</button>
+          <button data-add="photofx" data-preset='{"look":"shatter"}'><i>💥</i>Photo shatter → assemble</button>
+          <button data-add="photofx" data-preset='{"look":"stack","bg":0}'><i>🖼</i>Polaroid stack</button>
+          <button data-add="matchcut"><i>📰</i>Match cut: article highlights</button>
+          <button data-add="matchcut" data-name="Match cut (your newspaper picture)" data-preset='{"pages":"image\nnews\nweb","phrase":"69 people were","text":"","headline":""}'><i>✂</i>Match cut: your newspaper picture</button>
+          <button data-add="matchcut" data-name="Match cut (newspapers)" data-preset='{"pages":"news\nnews\nmagazine\nnews","phrase":"breaking news"}'><i>🗞</i>Match cut: newspapers</button>
+          <button data-add="photocard"><i>🖼</i>Photo card on the map</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="cinematic-hud-pack">
+          <summary><span class="sec-ico">🛸</span><span class="sec-t">Cinematic HUD pack</span><em>9</em></summary>
+        <div class="add-grid fx" id="add-hudpack">
+          <button data-add="hud" data-variant="countdown"><i>⏱</i>Satellite launch countdown</button>
+          <button data-add="title" data-name="HUD ring title" data-dur="2.2" data-hold="2.5" data-preset='{"look":"hudring","text":"HUD cinematic titles","sub":"","dim":0.35,"font":""}'><i>◎</i>HUD ring title</button>
+          <button data-add="title" data-name="HUD name card" data-dur="2" data-hold="2.5" data-preset='{"look":"namecard","text":"Your Name","sub":"Presents","dim":0.3,"font":""}'><i>🪪</i>HUD name card</button>
+          <button data-add="hud" data-variant="biometric"><i>☝</i>Biometric scanner</button>
+          <button data-add="hud" data-variant="scifi"><i>▦</i>Sci-fi data console</button>
+          <button data-add="hud" data-variant="livefeed"><i>◫</i>Live-feed scanner</button>
+          <button data-add="hud" data-variant="holotable"><i>✚</i>Holo table grid</button>
+          <button data-add="hud" data-variant="scope"><i>⊕</i>Scope view</button>
+          <button data-add="hud" data-variant="geoint"><i>⌖</i>GEOINT drone feed</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="showcase-elements">
+          <summary><span class="sec-ico">🎬</span><span class="sec-t">Showcase elements</span><em>40</em></summary>
+        <div class="add-grid fx" id="add-viz">
+          <button data-add="title" data-name="Tag: Real estate" data-dur="0.8" data-hold="3" data-preset='{"look":"tag","text":"Real estate","sub":"","tagStyle":"spaced","tagAlign":"right","tagY":0.45,"accent":"#ff2d55","dim":0}'><i>▬</i>Tag label (spaced)</button>
+          <button data-add="title" data-name="Tag: Police department" data-dur="1" data-hold="3" data-preset='{"look":"tag","text":"Bavarian|Police department","sub":"Predictive crime|Analysis","tagStyle":"bold","tagAlign":"right","tagY":0.22,"accent":"#ff2d55","dim":0}'><i>▤</i>Tag stack (title + subtitle)</button>
+          <button data-add="title" data-name="Tag: Impact" data-dur="0.8" data-hold="3" data-preset='{"look":"tag","text":"Impact","sub":"","tagStyle":"spaced","tagAlign":"left","tagY":0.45,"accent":"#ffd400","color":"#14122a","dim":0}'><i>▬</i>Yellow tag</button>
+          <button data-add="title" data-name="Tag: Question" data-dur="1" data-hold="3" data-preset='{"look":"tag","text":"Stop crime|before it happens?","sub":"","tagStyle":"bold","tagAlign":"left","tagY":0.52,"accent":"#ff2d55","dim":0,"size":0.75}'><i>?</i>Question tag</button>
+          <button data-add="spectral" data-name="Violet city tint" data-preset='{"mode":"full","palette":"violet","boxes":false,"anim":"fade"}'><i>🟣</i>Violet city tint</button>
+          <button data-add="spectral" data-name="Night blue tint" data-preset='{"mode":"full","palette":"night","boxes":false,"anim":"fade"}'><i>🔵</i>Night blue tint</button>
+          <button data-add="tiles"><i>▣</i>Highlight tiles</button>
+          <button data-add="tiles" data-preset='{"mode":"mosaic","color":"#ff2d8a","color2":"#4d6bff","opacity":0.7}'><i>▦</i>Mosaic tint (2 colours)</button>
+          <button data-add="vortex"><i>🌀</i>Storm vortex + wind labels</button>
+          <button data-add="vessel"><i>🚢</i>Ship track (AIS)</button>
+          <button data-add="photocard"><i>🖼</i>Photo card</button>
+          <button data-add="arpanel"><i>◇</i>AR floating panel</button>
+          <button data-add="linecallout"><i>⌐</i>Line callouts</button>
+          <button data-add="detect"><i>⬚</i>Vehicle detection boxes</button>
+          <button data-add="detect" data-preset='{"look":"rings","count":6,"labels":false}'><i>◎</i>Vehicle tracking rings</button>
+          <button data-add="effect" data-name="Plus-mark grid" data-preset='{"look":"crosses","color":"#ffffff","amount":1}'><i>✚</i>Plus-mark grid</button>
+          <button data-add="effect" data-name="Sun lens flare" data-preset='{"look":"lensflare","amount":1,"sunX":0.5,"sunY":0.3}'><i>☀</i>Sun lens flare</button>
+          <button data-add="hud" data-variant="analytics"><i>📊</i>Real-time analytics dashboard</button>
+          <button data-add="kgraph"><i>🕸</i>Knowledge graph</button>
+          <button data-add="kgraph" data-name="Knowledge graph (person)" data-preset='{"layout":"overlay","cloud":0,"panel":true,"search":"abr","data":"Abraham Spacie | person\nBUS: 5267 | bus\nCollision: object in street | alert\nBUS: 9490 | bus\nBUS: 5826 | bus\nBUS: 9844 | bus\nCollision: street furniture | alert\nCollision: pedestrian | alert","props":"NAME: Abraham Spacie\nROLE: Driver\nINCIDENTS: 3"}'><i>👤</i>Knowledge graph (person)</button>
+          <button data-add="hud" data-variant="satscan"><i>⌖</i>Satellite scan HUD</button>
+          <button data-add="spectral"><i>◧</i>Spectral split</button>
+          <button data-add="spectral" data-name="False-colour map" data-preset='{"mode":"full","palette":"spectral","titleL":"SPECTRAL ANALYSIS","subL":"BAND 4-3-2","tagL":"SWIR","noteL":"Auto contrast","bands":""}'><i>🌈</i>False-colour map</button>
+          <button data-add="spectral" data-name="Thermal map" data-preset='{"mode":"full","palette":"thermal","titleL":"THERMAL","subL":"TIRS BAND 10","tagL":"LST","noteL":"Surface temperature","bands":""}'><i>🔥</i>Thermal map</button>
+          <button data-ref='#add-effects [data-look="hologram"]'><i>✦</i>Hologram projection</button>
+          <button data-add="hudtext" data-look="code"><i>&lt;/&gt;</i>Code screen</button>
+          <button data-add="splitgrid"><i>⊞</i>Split screen (4)</button>
+          <button data-add="splitgrid" data-name="Split screen (2)" data-preset='{"layout":"2h"}'><i>◫</i>Split screen (2)</button>
+          <button data-add="block"><i>▱</i>Map diorama block</button>
+          <button data-add="block" data-preset='{"plates":"Shopping zones\nPrime competitors","bg":"#eceae6"}'><i>☰</i>Floating layer stack</button>
+          <button data-add="datapin"><i>🐻</i>Wildlife marker</button>
+          <button data-add="datapin" data-preset='{"look":"weather","label":"FIELD 7"}'><i>☀</i>Weather &amp; crop badge</button>
+          <button data-add="hexbadges"><i>⬡</i>Icon badges</button>
+          <button data-add="flowlines"><i>≋</i>Flow lines</button>
+          <button data-add="beams"><i>✺</i>Light beams</button>
+          <button data-add="mesh"><i>⋰</i>Network mesh</button>
+          <button data-add="viewshed"><i>👁</i>Viewshed</button>
+          <button data-add="fmv"><i>🎥</i>Drone video footprint</button>
+          <button data-add="smartmap" data-preset='{"mode":"dots","ramp":"orange","anim":"pop","size":1}'><i>●</i>Neon dots</button>
+          <button data-ref='#add-twin [data-preset*="magenta"]'><i>🌆</i>Magenta towers city</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="military-and-intel-hud">
+          <summary><span class="sec-ico">🛰</span><span class="sec-t">Military &amp; intel HUD</span><em>9</em></summary>
+        <div class="add-grid fx" id="add-mil">
+          <button data-add="hud" data-variant="geoint"><i>⌖</i>GEOINT drone feed</button>
+          <button data-add="hud" data-variant="geoint" data-tint="green"><i>◐</i>Night-vision feed</button>
+          <button data-add="hud" data-variant="c2"><i>▦</i>Command &amp; control wall</button>
+          <button data-add="hud" data-variant="ops"><i>◫</i>Operations dashboard</button>
+          <button data-add="hud" data-variant="sigint"><i>≋</i>Signals intercept</button>
+          <button data-add="hudtext" data-look="morse"><i>·–</i>Morse code text</button>
+          <button data-add="hud" data-variant="radar"><i>◉</i>Radar scope</button>
+          <button data-add="target"><i>◎</i>Target lock-on</button>
+          <button data-add="hud" data-variant="thermal"><i>◍</i>Thermal camera</button>
+        </div>
+        </details>
+        <details class="add-sec" data-sec="infographics-and-hud">
+          <summary><span class="sec-ico">📊</span><span class="sec-t">Infographics &amp; HUD</span><em>26</em></summary>
+        <div class="add-grid fx" id="add-info">
+          <button data-add="chart" data-type="bar"><i>📊</i>Bar chart</button>
+          <button data-add="chart" data-type="line"><i>📈</i>Line chart</button>
+          <button data-add="chart" data-type="donut"><i>◔</i>Donut</button>
+          <button data-add="chart" data-type="counter"><i>#</i>Counter</button>
+          <button data-add="chart" data-type="progress"><i>▭</i>Progress</button>
+          <button data-add="hud" data-variant="drone"><i>⌖</i>Drone HUD</button>
+          <button data-add="hud" data-variant="satellite"><i>▦</i>Satellite HUD</button>
+          <button data-add="hud" data-variant="target"><i>◎</i>Target lock</button>
+          <button data-add="flicker"><i>▌</i>Flicker text</button>
+          <button data-add="flicker" data-anim="glitch"><i>▚</i>Glitch text</button>
+          <button data-add="flicker" data-anim="slice"><i>☰</i>Slice glitch</button>
+          <button data-add="flicker" data-anim="scan"><i>▤</i>Scan reveal</button>
+          <button data-add="flicker" data-anim="redact"><i>▬</i>Redacted text</button>
+          <button data-add="flicker" data-anim="neon"><i>✦</i>Neon text</button>
+          <button data-add="hud" data-variant="tactical"><i>⊕</i>Tactical HUD</button>
+          <button data-add="hud" data-variant="radar"><i>◉</i>Radar scope</button>
+          <button data-add="hud" data-variant="thermal"><i>◍</i>Thermal camera</button>
+          <button data-add="hud" data-variant="scanner"><i>⇊</i>Terrain scanner</button>
+          <button data-add="hud" data-variant="mission"><i>▣</i>Mission briefing</button>
+          <button data-add="hudtext" data-look="telemetry"><i>≣</i>Telemetry text</button>
+          <button data-add="hudtext" data-look="alert"><i>⚠</i>Alert banner</button>
+          <button data-add="hudtext" data-look="terminal"><i>$_</i>Terminal text</button>
+          <button data-add="hudtext" data-look="coords"><i>⌖</i>Live coordinates</button>
+          <button data-add="hudtext" data-look="stamp"><i>▭</i>Stamp</button>
+          <button data-add="hudtext" data-look="ticker"><i>⇆</i>News ticker</button>
+          <button data-add="hudtext" data-look="morse"><i>·–</i>Morse code</button>
+        </div>
+        </details>
+        <span class="label-caps">Bring in</span>
+        <div class="btn-row bring">
+          <button class="btn sm" id="find-boundary">Find a boundary…</button>
+          <button class="btn sm" id="import-layers">Import GeoJSON / KML…</button>
+          <button class="btn sm" id="import-csv">Points from CSV…</button>
+        </div>
+        </div>
+        <div class="lp-pane" data-pane="list">
+        <div class="layer-editor" id="layer-editor" hidden></div>
+        <div class="list-head"><span class="label-caps">Layers</span><b id="layer-count">0</b></div>
+        <ul class="layer-list" id="layer-list"></ul>
+        </div>
+      </section>
+
+      <!-- LOOK -->
+      <section class="step-page" data-page="look">
+        <h2>Choose the look</h2>
+        <p class="sub">The map, the line and its symbol, and extras like a compass.</p>
+        <p class="sub small">For this scene. A new scene copies the look of the last scene.</p>
+        <div class="group">
+          <h4>Map</h4>
+          <span class="label-caps">Map theme</span>
+          <div class="themes" id="themes"></div>
+          <p class="theme-desc" id="theme-desc"></p>
+          <span class="label-caps">On the map</span>
+          <label class="row"><span>Place names</span><input type="checkbox" class="switch" data-look="placeNames" /></label>
+          <label class="row"><span>Names in</span>
+            <select data-look="lang"><option value="default">Local &amp; Latin</option><option value="local">Local names</option><option value="en">English</option></select>
+          </label>
+          <label class="row"><span>States and regions</span><input type="checkbox" class="switch" data-look="states" /></label>
+          <label class="row"><span>3D mountains</span><input type="checkbox" class="switch" data-look="terrain" /></label>
+          <label class="row sub-row" id="terrain-row"><span>Height</span><input type="range" min="1" max="3" step="0.1" data-look="terrainExaggeration" /></label>
+          <label class="row"><span>Globe (3D Earth)</span><input type="checkbox" class="switch" data-look="globe" /></label>
+          <label class="row"><span>Sky &amp; fog</span><input type="checkbox" class="switch" data-look="atmosphere" /></label>
+          <label class="row"><span>Clouds</span><input type="checkbox" class="switch" data-look="clouds" /></label>
+          <div id="cloud-opts">
+            <label class="row sub-row"><span>Show</span><select data-look="cloudMode"><option value="zoom">Only while zooming</option><option value="always">Always (fog)</option></select></label>
+            <label class="row sub-row"><span>Amount</span><input type="range" min="0.1" max="1.5" step="0.05" data-look="cloudAmount" /></label>
+          </div>
+          <label class="row"><span>Cinema bars (letterbox)</span><select data-look="letterbox"><option value="none">None</option><option value="2.39">2.39 : 1 (scope)</option><option value="2">2 : 1</option><option value="1.85">1.85 : 1</option></select></label>
+          <label class="row sub-row"><span>Bars slide in at the start</span><input type="checkbox" class="switch" data-look="letterboxAnim" /></label>
+          <label class="row"><span>Zoom blur (warp while zooming)</span><input type="checkbox" class="switch" data-look="zoomBlur" /></label>
+          <label class="row"><span>3D buildings</span><input type="checkbox" class="switch" data-look="buildings3d" /></label>
+          <label class="row" id="rlabels-row"><span>Place names on top</span><input type="checkbox" class="switch" data-look="rasterLabels" /></label>
+          <label class="row" id="rroads-row"><span>Main roads on top</span><input type="checkbox" class="switch" data-look="rasterRoads" /></label>
+          <label class="row sub-row" id="bld-row"><span>Grow up at the start</span><input type="checkbox" class="switch" data-look="buildingsRise" /></label>
+        </div>
+        <div class="group">
+          <h4>Line and symbol</h4>
+          <span class="label-caps">Line colour</span>
+          <div class="swatches" id="swatches"></div>
+          <label class="row"><span>Line width</span><input type="range" min="2" max="14" step="0.5" data-look="lineWidth" /></label>
+          <label class="row"><span>White outline</span><input type="checkbox" class="switch" data-look="outline" /></label>
+          <label class="row"><span>Symbol</span>
+            <select data-look="symbol"><option value="auto">Arrow or vehicle</option><option value="arrow">Arrow</option><option value="icon">Vehicle icon</option><option value="dot">Dot</option><option value="none">None</option></select>
+          </label>
+          <label class="row"><span>Symbol size</span><input type="range" min="0.5" max="2" step="0.05" data-look="symbolSize" /></label>
+          <label class="row"><span>3D symbols</span><input type="checkbox" class="switch" data-look="symbol3d" /></label>
+        </div>
+        <div class="group">
+          <h4>Extras</h4>
+          <label class="row"><span>North arrow</span><select id="north-style"></select></label>
+          <div id="north-opts">
+            <label class="row sub-row"><span>Turns</span><select id="north-mode"></select></label>
+            <label class="row sub-row"><span>Corner</span><select id="north-pos"></select></label>
+            <label class="row sub-row"><span>Size</span><input type="range" min="0.5" max="2.5" step="0.05" id="north-size" /></label>
+            <label class="row sub-row"><span>Spins in at the start</span><input type="checkbox" class="switch" id="north-spin" /></label>
+            <label class="row sub-row"><span>Smooth, swinging turn</span><input type="checkbox" class="switch" id="north-smooth" /></label>
+          </div>
+          <label class="row"><span>Scale bar</span><input type="checkbox" class="switch" id="scale-on" /></label>
+          <div id="scale-opts">
+            <label class="row sub-row"><span>Units</span><select id="scale-units"><option value="metric">Kilometres</option><option value="imperial">Miles</option></select></label>
+            <label class="row sub-row"><span>Corner</span><select id="scale-pos"></select></label>
+          </div>
+        </div>
+        <div class="group">
+          <h4>Colour grade</h4>
+          <label class="row"><span>Look</span><select id="grade-preset"></select></label>
+          <label class="row sub-row"><span>Brightness</span><input type="range" min="0.4" max="1.6" step="0.01" data-grade="brightness" /></label>
+          <label class="row sub-row"><span>Contrast</span><input type="range" min="0.5" max="1.8" step="0.01" data-grade="contrast" /></label>
+          <label class="row sub-row"><span>Saturation</span><input type="range" min="0" max="2" step="0.01" data-grade="saturation" /></label>
+          <label class="row sub-row"><span>Temperature</span><input type="range" min="-1" max="1" step="0.01" data-grade="warmth" /></label>
+          <label class="row sub-row"><span>Faded blacks</span><input type="range" min="0" max="0.4" step="0.01" data-grade="fade" /></label>
+          <label class="row sub-row"><span>Black &amp; white</span><input type="checkbox" class="switch" data-grade="bw" /></label>
+          <p class="note small">Grades the map only, so your route, signs and text keep their colours.</p>
+        </div>
+        <div class="group">
+          <h4>Templates</h4>
+          <label class="row"><span>Apply</span><select id="tpl-apply"><option value="">Choose a template…</option></select></label>
+          <div class="btn-row"><button class="btn sm" id="tpl-save">Save this look as a template</button><button class="btn sm danger" id="tpl-del" hidden>Delete template</button></div>
+        </div>
+      </section>
+
+      <!-- SIGNS -->
+      <section class="step-page" data-page="signs">
+        <h2>Add signs</h2>
+        <p class="sub">Click Add sign and pick a style, click the map where it goes, then type its text.</p>
+        <div class="slider-row">
+          <div class="slider-head"><span class="label-caps">Sign size</span><b id="sign-size-out">100%</b></div>
+          <input type="range" min="0.4" max="2" step="0.05" id="sign-size" />
+          <div class="slider-foot"><span>Smaller</span><span>Bigger</span></div>
+        </div>
+        <button class="btn block" id="add-sign">+ Add sign</button>
+        <div class="sign-editor" id="sign-editor" hidden>
+          <div class="se-head"><b id="se-title">Sign</b><button class="icon-x" id="se-close" title="Done">✕</button></div>
+          <label class="field"><span>Text</span><input type="text" id="se-text" maxlength="40" /></label>
+          <label class="field" id="se-detail-row"><span>Detail line</span><input type="text" id="se-detail" maxlength="40" /></label>
+          <div class="field" id="se-image-row"><span>Picture</span>
+            <div class="btn-row"><button class="btn sm" id="se-image-btn">Choose image…</button><span class="muted small" id="se-image-name"></span></div>
+          </div>
+          <label class="field"><span>Style</span><select id="se-type"></select></label>
+          <label class="field"><span>Font</span><select id="se-font"></select></label>
+          <label class="row" id="se-flip-row"><span>Point left</span><input type="checkbox" class="switch" id="se-flip" /></label>
+          <label class="row" id="se-at-row"><span>Appears at (s)</span><input type="number" step="0.1" min="0" id="se-at" /></label>
+          <label class="field"><span>Appears</span>
+            <select id="se-appear"><option value="auto">When the line gets there</option><option value="start">From the start</option><option value="end">At the end</option><option value="time">At a set time</option></select>
+          </label>
+          <button class="btn sm danger" id="se-delete">Delete sign</button>
+        </div>
+        <div class="list-head"><span class="label-caps">On the map</span><b id="sign-count">0</b></div>
+        <ul class="sign-list" id="sign-list"></ul>
+      </section>
+
+      <!-- CAMERA -->
+      <section class="step-page" data-page="camera">
+        <h2>Set up the camera</h2>
+        <p class="sub" id="cam-sub"></p>
+        <span class="label-caps">Camera movement</span>
+        <div class="cam-cards" id="cam-cards">
+          <button data-cam="fixed"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5"/></svg><b>Fixed view</b><small>Films exactly what you see</small></button>
+          <button data-cam="startEnd"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="9" height="7" rx="1"/><rect x="12" y="13" width="9" height="7" rx="1"/><path d="M8 11v4h4"/></svg><b>Start to end</b><small>Glide from one view to another</small></button>
+          <button data-cam="keyframes"><svg viewBox="0 0 24 24"><path d="M12 3l4 4-4 4-4-4z"/><path d="M5 14l3 3-3 3-3-3zM19 14l3 3-3 3-3-3z"/></svg><b>Keyframes</b><small>Set views at points in time</small></button>
+          <button data-cam="globe"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><b>Rotate globe</b><small>The Earth turns under the route</small></button>
+          <button data-cam="orbit"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9" ry="4"/><circle cx="12" cy="12" r="2"/><path d="M19 9l2 1-1 2"/></svg><b>Orbit</b><small>Circle around the scene in 3D</small></button>
+          <button data-cam="follow"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1.5"/><path d="M8 15l3-3 2 2 3-4"/></svg><b>Follow the line</b><small>Stay with the arrow as it travels</small></button>
+        </div>
+        <div class="qs-strip">
+          <span class="label-caps">Quick camera moves</span>
+          <div class="qs-chips" id="qs-chips"></div>
+        </div>
+        <div class="cam-opts" data-cam-opts="fixed">
+          <p class="note">Move and zoom the map until the frame shows what you want. The video uses whatever the frame shows, so you can change it any time, in any step.</p>
+          <button class="btn sm" id="cam-fit">Fit the route in the frame</button>
+        </div>
+        <div class="cam-opts" data-cam-opts="startEnd">
+          <p class="note">Frame the first view and press <b>Set start</b>, then frame the last view and press <b>Set end</b>. The camera glides between them while the line draws.</p>
+          <div class="view-slots">
+            <div class="slot"><span>Start view</span><b id="start-state">Not set</b><div class="btn-row"><button class="btn sm primary" id="set-start">Set start</button><button class="btn sm" id="go-start">Show</button></div></div>
+            <div class="slot"><span>End view</span><b id="end-state">Not set</b><div class="btn-row"><button class="btn sm primary" id="set-end">Set end</button><button class="btn sm" id="go-end">Show</button></div></div>
+          </div>
+        </div>
+        <div class="cam-opts" data-cam-opts="keyframes">
+          <p class="note">Move the playhead, frame the view (pan, zoom, rotate with right-drag, tilt), then add a keyframe. The camera moves between keyframes with the easing you choose. Drag the diamonds on the timeline to retime them.</p>
+          <button class="btn sm primary" id="kf-add">◆ Add keyframe at the playhead</button>
+          <ul class="kf-list" id="kf-list"></ul>
+        </div>
+        <div class="cam-opts" data-cam-opts="globe">
+          <p class="note">The traveller stays in the middle and the Earth turns beneath it — ideal for flights. Turns on the globe view.</p>
+          <div class="slider-row">
+            <div class="slider-head"><span class="label-caps">Zoom</span><b id="globe-out"></b></div>
+            <input type="range" min="-4" max="4" step="0.1" id="globe-zoom" />
+            <div class="slider-foot"><span>Further</span><span>Closer</span></div>
+          </div>
+          <label class="row"><span>Point the route up the screen</span><input type="checkbox" class="switch" id="globe-rotate" /></label>
+        </div>
+        <div class="cam-opts" data-cam-opts="orbit">
+          <p class="note">The camera circles around the centre of the view. Frame it, then press the button. Turn on 3D buildings or 3D mountains for depth.</p>
+          <button class="btn sm" id="orbit-set">Orbit around the current view</button>
+          <div class="slider-row">
+            <div class="slider-head"><span class="label-caps">Speed</span><b id="orbit-out"></b></div>
+            <input type="range" min="-45" max="45" step="1" id="orbit-speed" />
+            <div class="slider-foot"><span>Anticlockwise</span><span>Clockwise</span></div>
+          </div>
+        </div>
+        <div class="cam-opts" data-cam-opts="follow">
+          <p class="note">The camera stays with the arrow. Choose how close it is.</p>
+          <div class="slider-row">
+            <div class="slider-head"><span class="label-caps">How close</span><b id="follow-out"></b></div>
+            <input type="range" min="0" max="7" step="0.1" id="follow-zoom" />
+            <div class="slider-foot"><span>Far</span><span>Close</span></div>
+          </div>
+          <button class="btn sm" id="follow-current">Use the current zoom</button>
+          <label class="row"><span>Turn the map with the route</span><input type="checkbox" class="switch" id="follow-rotate" /></label>
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><span class="label-caps">Tilt</span><b id="tilt-out">0°</b></div>
+          <input type="range" min="0" max="60" step="1" id="tilt" />
+          <div class="slider-foot"><span>Flat</span><span>Tilted</span></div>
+        </div>
+        <p class="note small">Tilt gives a flyover feel. Turn on 3D mountains or 3D buildings in the Look step.</p>
+        <div class="group">
+          <h4>Start &amp; end moves</h4>
+          <label class="field"><span>At the start, zoom in from</span><select id="cam-intro"></select></label>
+          <label class="row sub-row" id="intro-secs-row"><span>Move takes</span><select id="cam-intro-secs"></select></label>
+          <label class="field"><span>At the end, zoom to</span><select id="cam-outro"></select></label>
+          <label class="row sub-row" id="outro-secs-row"><span>Move takes</span><select id="cam-outro-secs"></select></label>
+        </div>
+        <div class="group">
+          <h4>Lens</h4>
+          <label class="row"><span>Depth of field</span><input type="checkbox" class="switch" id="dof" /></label>
+          <div id="dof-opts">
+            <label class="row sub-row"><span>Blur</span><input type="range" min="1" max="16" step="0.5" id="dof-blur" /></label>
+            <label class="row sub-row"><span>Focus position</span><input type="range" min="0.1" max="0.9" step="0.01" id="dof-focus" /></label>
+            <label class="row sub-row"><span>Focus size</span><input type="range" min="0.1" max="0.8" step="0.01" id="dof-band" /></label>
+            <label class="row sub-row"><span>Keep the arrow sharp</span><input type="checkbox" class="switch" id="dof-follow" /></label>
+          </div>
+          <label class="row"><span>Vignette</span><input type="range" min="0" max="1" step="0.05" id="vignette" /></label>
+        </div>
+      </section>
+
+      <!-- EXPORT -->
+      <section class="step-page" data-page="export">
+        <h2>Preview &amp; export</h2>
+        <p class="sub">Nothing is rendered until you press Render.</p>
+        <button class="btn block" id="play-preview">▶ Play preview (this scene)</button>
+        <button class="btn block primary" id="play-all">▶ Preview all scenes together</button>
+        <label class="field"><span class="label-caps">Preset</span>
+          <select id="render-preset">
+            <option value="">Custom</option>
+            <option value="yt1080">YouTube · 16:9 Full HD 30 fps</option>
+            <option value="yt4k">YouTube · 16:9 4K 30 fps</option>
+            <option value="reel">Reels / TikTok / Shorts · 9:16 1080p 30 fps</option>
+            <option value="igpost">Instagram post · 4:5 1080p 30 fps</option>
+            <option value="square">Square · 1:1 1080p 30 fps</option>
+            <option value="cinema">Cinema · 21:9 4K 24 fps</option>
+            <option value="draft">Quick draft · 16:9 720p 24 fps</option>
+          </select></label>
+        <div class="grid2">
+          <label class="field"><span class="label-caps">Still at start</span>
+            <select id="still-start"><option value="0">None</option><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="1.5">1.5 s</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option></select></label>
+          <label class="field"><span class="label-caps">Scene length</span>
+            <span class="len-row"><select id="scene-len"><option value="">Auto</option><option value="15">15 s</option><option value="30">30 s</option><option value="60">1 min</option><option value="120">2 min</option><option value="180">3 min</option><option value="300">5 min</option><option value="600">10 min</option><option value="custom">Custom…</option></select>
+            <select id="scene-len-fill" title="How to fill the extra time"><option value="route">Slower route</option><option value="still">Hold at the end</option></select></span></label>
+          <label class="field"><span class="label-caps">Still at end</span>
+            <select id="still-end"><option value="0">None</option><option value="0.5">0.5 s</option><option value="1">1 s</option><option value="1.5">1.5 s</option><option value="2">2 s</option><option value="3">3 s</option><option value="5">5 s</option></select></label>
+          <label class="field"><span class="label-caps">Resolution <i class="dot"></i></span>
+            <select id="resolution"><option value="480">SD 480p</option><option value="720">HD 720p</option><option value="1080">Full HD 1080p</option><option value="1440">2K 1440p</option><option value="2160">4K 2160p</option></select></label>
+          <label class="field"><span class="label-caps">Frame rate <i class="dot"></i></span>
+            <select id="fps"><option value="24">24 fps</option><option value="25">25 fps</option><option value="30">30 fps</option><option value="50">50 fps</option><option value="60">60 fps</option></select></label>
+          <label class="field" id="join-row"><span class="label-caps">To the next scene</span>
+            <select id="join"></select></label>
+          <label class="field" id="join-secs-row"><span class="label-caps">Transition length</span>
+            <select id="join-secs"><option value="0.4">0.4 s</option><option value="0.8">0.8 s</option><option value="1.2">1.2 s</option><option value="2">2 s</option><option value="3">3 s</option></select></label>
+          <div class="field span2" id="stinger-row" hidden><span class="label-caps">Transition video (stinger)</span>
+            <div class="btn-row"><button class="btn sm" id="stinger-btn" type="button">Choose a clip…</button><select id="stinger-blend"><option value="screen">Clip on black (light parts show)</option><option value="green">Clip on green screen</option><option value="alpha">Clip with transparency (WebM)</option></select></div>
+            <small class="muted" id="stinger-name">An ink splash, light sweep or logo sting that plays over the cut. The cut happens halfway.</small>
+            <input type="file" id="file-stinger" accept="video/*" hidden /></div>
+        </div>
+        <p class="note small"><i class="dot"></i> Resolution, frame rate and video shape apply to the whole project. Transitions show in the rendered video.</p>
+        <div class="group">
+          <h4>Logo &amp; lower third</h4>
+          <div class="snd-box" id="brand-box">
+            <label class="row"><span>Logo strip at the top</span><input type="checkbox" class="switch" id="brand-header" /></label>
+            <div class="btn-row"><button class="btn sm" id="brand-logo-btn" type="button">Replace logo strip…</button><button class="btn sm" id="brand-logo-reset" type="button">Default logo</button></div>
+            <small class="muted" id="brand-logo-name">Using the VTV logo. Upload a wide transparent image to replace the header.</small>
+            <input type="file" id="file-brand" accept="image/png,image/webp,image/*" hidden />
+            <label class="row sub-row"><span>Logo size</span><input type="range" min="0.5" max="1.5" step="0.01" id="brand-scale" /></label>
+            <label class="row"><span>Lower third with news ticker</span><input type="checkbox" class="switch" id="brand-lower" /></label>
+            <div id="brand-opts">
+              <label class="field"><span class="label-caps">Country / tag</span><input type="text" id="brand-country" /></label>
+              <label class="field"><span class="label-caps">Place</span><input type="text" id="brand-place" /></label>
+              <label class="field"><span class="label-caps">Date</span><input type="text" id="brand-date" /></label>
+              <label class="field"><span class="label-caps">Ticker (separate items with |)</span><textarea id="brand-ticker" rows="3"></textarea></label>
+              <label class="row sub-row"><span>Ticker speed</span><input type="range" min="0.2" max="3" step="0.05" id="brand-speed" /></label>
+              <label class="row sub-row"><span>Colour</span><input type="color" id="brand-color" /></label>
+              <label class="row sub-row"><span>Font</span><select id="brand-font"><option>Antarctica Expanded</option><option>Lexend</option><option>Montserrat</option><option>Inter</option><option>Space Grotesk</option><option>Poppins</option><option>Archivo</option><option>Raleway</option></select></label>
+              <label class="row sub-row"><span>Slide in at the start of each scene</span><input type="checkbox" class="switch" id="brand-animate" /></label>
+            </div>
+          </div>
+        </div>
+        <div class="group">
+          <h4>Sound</h4>
+          <div class="snd-box" id="snd-box">
+            <label class="row"><span>Sound (off by default — turn on for effects &amp; music)</span><input type="checkbox" class="switch" id="snd-auto" /></label>
+            <div id="snd-opts">
+              <p class="note small">Explosions, bombs, aircraft and rocket engines, HUD beeps and glitches, flicker-text typing, and wind &amp; whooshes when the camera zooms — made automatically from your layers and camera.</p>
+              <label class="row sub-row"><span>Effects volume</span><input type="range" min="0" max="2" step="0.05" id="snd-sfxvol" /></label>
+              <label class="row sub-row"><span>Wind &amp; whoosh on zooms</span><input type="checkbox" class="switch" id="snd-wind" /></label>
+              <label class="row sub-row"><span>Background score</span><select id="snd-music"></select></label>
+              <label class="row sub-row"><span>Score volume</span><input type="range" min="0" max="2" step="0.05" id="snd-musvol" /></label>
+              <div class="btn-row"><button class="btn sm" id="snd-test" type="button">▶ Test sounds</button></div>
+            </div>
+          </div>
+          <div class="sfx-lib">
+            <span class="label-caps">Sound library</span>
+            <div class="lib-cats" id="lib-cats"></div>
+            <div class="lib-list" id="lib-list"></div>
+            <p class="note small">▶ listens · <b>+</b> places the sound at the playhead (drag it on the timeline's Audio row to move it).</p>
+            <ul class="lib-placed" id="lib-placed"></ul>
+          </div>
+          <div class="btn-row"><button class="btn sm" id="audio-add">♪ Add music…</button><button class="btn sm" id="audio-rec">🎙 Record voiceover</button></div>
+          <p class="note small" id="audio-note">Voiceovers start at the playhead; the animation plays while you talk. Drag the bars on the timeline to move them.</p>
+          <ul class="audio-list" id="audio-list"></ul>
+        </div>
+        <label class="row"><span>Map credits in the video</span><input type="checkbox" class="switch" id="show-credits" /></label>
+        <p class="note small">Off by default. Esri, OpenStreetMap and other map providers ask for credit — if you turn this off, put the credits in your video description.</p>
+        <button class="btn block" id="save-png">Save this frame as PNG</button>
+      </section>
+
+      <div class="side-foot">
+        <button class="btn primary block" id="next-step">Next</button>
+        <p class="estimate" id="estimate"></p>
+      </div>
+    </aside>
+
+    <div class="ed-stage" id="stage">
+      <div id="map"></div>
+      <canvas id="overlay"></canvas>
+      <div class="frame-label" id="frame-label"></div>
+
+      <div class="toolbar" id="toolbar">
+        <button data-tool="draw" class="active"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg>Draw</button>
+        <button data-tool="move"><svg viewBox="0 0 24 24"><path d="M8 11V6a1.5 1.5 0 013 0v5V4.5a1.5 1.5 0 013 0V11V6a1.5 1.5 0 013 0v8a6 6 0 01-6 6h-1a6 6 0 01-5-3l-2.5-4a1.5 1.5 0 012.5-1.6L8 13"/></svg>Move map</button>
+        <button data-tool="area"><svg viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><rect x="9" y="9" width="6" height="6"/></svg>Select area</button>
+        <span class="sep"></span>
+        <button id="tb-fit"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Show route</button>
+        <button id="tb-undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>Undo</button>
+      </div>
+
+      <button class="stage-btn search-btn" id="search-btn" title="Search a place"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
+      <div class="search-pop" id="search-pop" hidden>
+        <input id="search-input" type="search" placeholder="Search a place…" autocomplete="off" />
+        <ul id="search-results"></ul>
+      </div>
+
+      <div class="legs-panel" id="legs-panel">
+        <div class="lp-head"><span><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></svg>Legs</span><button id="lp-toggle" title="Collapse">⌃</button></div>
+        <ul id="legs-list"></ul>
+        <button class="lp-new" id="new-leg">+ New leg</button>
+      </div>
+
+      <div class="leg-pop" id="leg-pop" hidden></div>
+      <div class="point-pop" id="point-pop" hidden></div>
+      <div class="area-box" id="area-box" hidden></div>
+      <div class="stage-hint" id="stage-hint" hidden></div>
+
+      <div class="zoom-ctl">
+        <button id="zoom-in" title="Zoom in">+</button>
+        <button id="zoom-out" title="Zoom out">−</button>
+        <button id="north" title="Reset north"><svg viewBox="0 0 24 24"><path d="M12 3l4 9h-8z" fill="currentColor"/><path d="M12 21l4-9h-8z"/></svg></button>
+      </div>
+      <div class="attribution" id="attribution"></div>
+    </div>
+  </div>
+
+  <footer class="ed-timeline">
+    <div class="tl-bar">
+      <div class="tl-transport">
+        <button class="tbtn" id="tl-start" title="Go to in point (Home)"><svg viewBox="0 0 24 24"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg></button>
+        <button class="tbtn" id="tl-prev" title="Back one frame (←)"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <button class="play-btn" id="tl-play" title="Play / pause (Space · L to play, K to pause)">
+          <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+        </button>
+        <button class="tbtn" id="tl-next" title="Forward one frame (→)"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button class="tbtn" id="tl-end" title="Go to out point (End)"><svg viewBox="0 0 24 24"><path d="M18 5v14M6 6l9 6-9 6z"/></svg></button>
+        <div class="tl-time" id="tl-time">0:00.0</div>
+        <select id="tl-rate" title="Playback speed"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+        <button class="tbtn wide" id="tl-all" title="Play every scene one after another, with the logo strip, ticker and sound running across them (Shift+Space)"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="6" height="14" rx="1"/><rect x="9" y="5" width="6" height="14" rx="1"/><rect x="16" y="5" width="6" height="14" rx="1"/></svg>All scenes</button>
+        <button class="tbtn" id="tl-loop" title="Loop playback"><svg viewBox="0 0 24 24"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 014-4h12M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 01-4 4H4"/></svg></button>
+      </div>
+      <div class="tl-tools">
+        <button class="tbtn wide" id="tl-split" title="Cut the scene in two at the playhead (Ctrl+K)"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></svg>Split</button>
+        <button class="tbtn" id="tl-razor" title="Razor tool: click the timeline to cut (C)"><svg viewBox="0 0 24 24"><path d="M3 21l8-8M14 3l7 7-6 6-7-7z"/></svg></button>
+        <span class="tsep"></span>
+        <button class="tbtn wide" id="tl-in" title="Set in point at the playhead (I)">[ In</button>
+        <button class="tbtn wide" id="tl-out" title="Set out point at the playhead (O)">Out ]</button>
+        <button class="tbtn" id="tl-clear-trim" title="Remove trimming"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <span class="tsep"></span>
+        <button class="tbtn" id="tl-range" title="Select a section: drag across the timeline (or Shift + drag) (R)"><svg viewBox="0 0 24 24"><path d="M4 5v14M20 5v14M4 12h16"/><path d="M8 9l-4 3 4 3M16 9l4 3-4 3"/></svg></button>
+        <button class="tbtn wide" id="tl-delsec" title="Delete the selected section — the video jumps over it (Delete)" disabled><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg>Delete</button>
+        <button class="tbtn wide" id="tl-freeze" title="Freeze the picture at the playhead for 1 s more (F) · double-click a freeze to remove it"><svg viewBox="0 0 24 24"><path d="M12 2v20M4.9 4.9l14.2 14.2M2 12h20M4.9 19.1L19.1 4.9"/></svg>Freeze</button>
+        <button class="tbtn wide" id="tl-extend" title="Make the scene 1 s longer at the end (E)"><svg viewBox="0 0 24 24"><path d="M4 12h14M14 7l5 5-5 5M20 5v14"/></svg>+1 s</button>
+        <button class="tbtn" id="tl-clear-edits" title="Restore all deleted sections and freezes"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 109-9 9 9 0 00-6.4 2.6L3 8"/><path d="M3 3v5h5"/></svg></button>
+        <span class="tsep"></span>
+        <button class="tbtn" id="tl-marker" title="Add / remove marker (M) · ↑↓ jump between markers"><svg viewBox="0 0 24 24"><path d="M6 3h12v13l-6 5-6-5z"/></svg></button>
+        <button class="tbtn active" id="tl-snap" title="Snapping (S)"><svg viewBox="0 0 24 24"><path d="M6 3v8a6 6 0 0012 0V3M6 7h4M14 7h4"/></svg></button>
+      </div>
+      <div class="tl-zoomer">
+        <button class="tbtn" id="tl-zoom-out" title="Zoom out (−)">−</button>
+        <input type="range" id="tl-zoom" min="1" max="40" step="0.1" value="1" title="Timeline zoom (Ctrl + scroll)" />
+        <button class="tbtn" id="tl-zoom-in" title="Zoom in (+)">+</button>
+        <button class="speed" id="speed-btn" title="How long the line takes to draw">
+          <svg viewBox="0 0 40 24"><path d="M4 20a16 16 0 0132 0" fill="none" stroke-width="3"/><path id="speed-needle" d="M20 20L30 9" stroke-width="3"/></svg>
+          <span><b id="speed-label">Normal</b><small id="speed-secs">5.0 s</small></span>
+        </button>
+      </div>
+    </div>
+    <div class="tl-body">
+      <div class="tl-labels"><span class="rl"></span><span>Camera</span><span>Line</span><span id="tl-lab-layers">Layers</span><span>Signs</span><span>Audio</span></div>
+      <div class="tl-scroll" id="tl-scroll">
+        <div class="tl-tracks" id="tl-tracks">
+          <div class="tl-ruler" id="tl-ruler"></div>
+          <div class="tl-row" id="tl-cam"></div>
+          <div class="tl-row" id="tl-line"></div>
+          <div class="tl-row" id="tl-layers"></div>
+          <div class="tl-row" id="tl-signs"></div>
+          <div class="tl-row" id="tl-audio"></div>
+          <div class="tl-trim" id="tl-trim"></div>
+          <div class="tl-head" id="tl-head"></div>
+        </div>
+      </div>
+    </div>
+    <div class="speed-pop" id="speed-pop" hidden>
+      <b>Line drawing time</b>
+      <div class="presets">
+        <button data-secs="3">Fast<small>3 s</small></button>
+        <button data-secs="5">Normal<small>5 s</small></button>
+        <button data-secs="8">Slow<small>8 s</small></button>
+        <button data-secs="14">Very slow<small>14 s</small></button>
+      </div>
+      <input type="range" min="1" max="600" step="0.5" id="speed-range" />
+      <div class="slider-foot"><span>1 s</span><b id="speed-range-out"></b><span>10 min</span></div>
+    </div>
+  </footer>
+</div>
+
+<!-- ======================= MODALS ======================= -->
+<dialog class="modal wide" id="themes-modal">
+  <div class="modal-head"><h3>More map themes</h3><button class="icon-x" data-close>✕</button></div>
+  <h4 class="modal-sub">Satellite &amp; Earth imagery</h4>
+  <div class="theme-grid" id="imagery-themes"></div>
+  <h4 class="modal-sub">Free base maps</h4>
+  <div class="theme-grid" id="base-themes"></div>
+  <h4 class="modal-sub">Designed themes</h4>
+  <div class="theme-grid" id="more-themes"></div>
+</dialog>
+
+<dialog class="modal wide" id="signs-modal">
+  <div class="modal-head"><h3>Add a sign</h3><button class="icon-x" data-close>✕</button></div>
+  <div class="sign-grid" id="sign-grid"></div>
+</dialog>
+
+<dialog class="modal wide" id="symbols-modal">
+  <div class="modal-head"><h3>Add an animated symbol</h3><button class="icon-x" data-close>✕</button></div>
+  <div class="sign-grid" id="symbol-grid"></div>
+</dialog>
+
+<dialog class="modal" id="boundary-modal">
+  <div class="modal-head"><h3>Find a boundary</h3><button class="icon-x" data-close>✕</button></div>
+  <div class="prose">
+    <p class="small">Search a country, region, city, district, park or lake. Its outline comes from OpenStreetMap.</p>
+    <input id="boundary-q" type="search" placeholder="e.g. Sharjah, Kerala, Lake Geneva…" autocomplete="off" />
+    <ul class="boundary-results" id="boundary-results"></ul>
+  </div>
+</dialog>
+
+<dialog class="modal" id="import-modal">
+  <div class="modal-head"><h3 id="import-title">Import shapes</h3><button class="icon-x" data-close>✕</button></div>
+  <div class="prose">
+    <p id="import-info" class="small"></p>
+    <p>Show the areas as:</p>
+    <div class="import-choices">
+      <button class="btn" data-as="boundary">⬡ Boundary outline</button>
+      <button class="btn" data-as="area">▰ Filled area</button>
+      <button class="btn" data-as="flood">🌊 Flood</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal" id="csv-modal">
+  <div class="modal-head"><h3>Points from CSV</h3><button class="icon-x" data-close>✕</button></div>
+  <div class="prose">
+    <p class="small" id="csv-info"></p>
+    <label class="row"><span>Label from column</span><select id="csv-name"></select></label>
+    <label class="row"><span>Symbol</span><select id="csv-preset"></select></label>
+    <label class="row"><span>Points appear</span><select id="csv-stagger"><option value="0">All together</option><option value="0.15">One after another (fast)</option><option value="0.4">One after another</option><option value="1">One by one, slowly</option></select></label>
+    <label class="row"><span>Join them with a line</span><input type="checkbox" class="switch" id="csv-line" /></label>
+    <div class="modal-actions"><button class="btn primary" id="csv-go">Add points</button></div>
+  </div>
+</dialog>
+
+<dialog class="modal" id="render-modal">
+  <div class="modal-head"><h3 id="render-title">Rendering video…</h3></div>
+  <div class="render-body">
+    <canvas id="render-preview"></canvas>
+    <div class="progress"><div id="render-bar"></div></div>
+    <p id="render-status" class="small muted">Preparing…</p>
+    <div class="modal-actions">
+      <button class="btn" id="render-cancel">Cancel</button>
+      <a class="btn primary" id="render-download" hidden>Download</a>
+    </div>
+  </div>
+</dialog>
+
+<dialog class="modal" id="help-modal">
+  <div class="modal-head"><h3>How to make a map video</h3><button class="icon-x" data-close>✕</button></div>
+  <div class="prose">
+    <ol>
+      <li><b>Route.</b> Click on the map to place points, or load a GPX / KML / KMZ / IGC file. The line curves smoothly through your points. Click the line to add a point, double-click a point for a sharp corner, drag points to move them, and click a point to pause there or split the leg.</li>
+      <li><b>Legs.</b> Each leg has a way of travelling — walk, car, train, ferry, plane and more — with its own symbol and line style. Use <i>+ New leg</i> to switch.</li>
+      <li><b>Layers.</b> Draw or import boundaries, areas, floods, lines, points, animated symbols, text and captions. Each has its own animation and timing — trace a boundary, spread a flood from a point, raise water over real terrain, pulse a symbol, type out a caption.</li>
+      <li><b>Space &amp; defence.</b> In the Layers step add satellite passes, the ISS orbit, launch sites, 3D ships/jets/drones, missile and drone paths, blasts, bombing runs and capture areas — plus charts, counters, HUD overlays and flicker text. Add <i>3D model</i> (built-in or <i>Upload GLB / glTF</i>) or an <i>Effect clip</i> video. Select an item and drag its square handle to resize it, the round handle to rotate it.</li>
+      <li><b>Auto video.</b> Press <i>✨ Auto video</i> (home page or top bar), describe the video in a sentence — places, date and what happened, or the exact latitude, longitude — press <i>Find the places</i>, check the plan, then <i>Create the video</i>. You get an opening, a news-explainer map, the event in 3D and an end card, all editable.</li>
+      <li><b>Story &amp; text callouts.</b> Layers → <i>Story &amp; text callouts</i>: callouts tied to a place, photo carousel / fan / helix / orbit / shatter / polaroid stack (add your photos in the layer panel), and match-cut article highlights. Drag the BEFORE / AFTER tags of a before/after layer wherever you want them.</li>
+      <li><b>Auto video building blocks.</b> In ✨ Auto video, press <i>Find the places</i>, then tick what you want: route A → B (road, railway, flight, ship), highlight with ripples, affected area, info callout, before / after images, HUD, weather, ticker, music.</li>
+      <li><b>Drag legends and text.</b> Select a layer, then drag its legend, panel or text box anywhere on the video.</li>
+      <li><b>Logo &amp; lower third.</b> Shown on every scene by default. Change the country, place, date and ticker text (separate items with |), colour and font, replace the logo strip, or switch either off in Preview &amp; export → Logo &amp; lower third.</li>
+      <li><b>Cinematic HUD pack.</b> Layers → <i>Cinematic HUD pack</i>: satellite launch countdown, HUD ring title, HUD name card, biometric scanner, sci-fi data console, live-feed scanner, holo table grid and scope view.</li>
+      <li><b>Sound.</b> Sound is off until you turn it on in Preview &amp; export → Sound; then pick a score such as <i>Epic cinematic intro trailer</i> or <i>Epic cinematic (heroic)</i>.</li>
+      <li><b>News-style graphics.</b> Showcase elements → tag labels (type “|” in the title to stack boxes), violet / night tints, highlight tiles, mosaic tint, storm vortex, ship track, photo card, AR panel, line callouts, vehicle detection, plus-mark grid and sun lens flare.</li>
+      <li><b>Analytics &amp; knowledge graph.</b> Showcase elements → <i>Real-time analytics dashboard</i> (edit the numbers, callout, chips in the layer panel; add a point layer for the callout position — it looks best over a Hologram digital-twin city) and <i>Knowledge graph</i> (one node per line: “Name | type | linked to”).</li>
+      <li><b>Showcase elements.</b> Layers → <i>Showcase elements</i>: spectral split and false-colour/thermal maps, satellite scan HUD, hologram projection, code screen, split screen with your pictures, a map diorama block (tilt the camera to see its sides) with floating layer plates, wildlife and weather markers, icon badges, flow lines, light beams, network mesh, viewshed (zoom in on a city with buildings) and a drone video footprint with its player window.</li>
+      <li><b>Military &amp; intel HUD.</b> Layers → <i>Military &amp; intel HUD</i>: a GEOINT drone feed, a command &amp; control video wall, an operations dashboard, a signals intercept and Morse code text. Edit the numbers, pie chart, event log and screen names in the layer panel; Morse is keyed and played at the speed you choose. Military sounds (radar, lock-on, missile warning, radio chatter, siren…) play automatically and are in the sound library.</li>
+      <li><b>Smart maps.</b> Layers → <i>Smart maps</i>: press <i>Night roads map</i>, then add a data layer (population mosaic, income hot spots, potential sites, drive-time areas, projected revenue…) and draw the region it fills. Load your own CSV or GeoJSON points in the layer's Data section, add an <i>Animated legend</i> and a <i>3D info card</i>. Or try Auto video with “Best location for a new store in Texas”.</li>
+      <li><b>Digital twin.</b> Layers → <i>Digital twin</i>: zoom in to a city, pick a look (white model, hologram, blueprint…) and click the centre — the real buildings rise from there with light trails on the roads. Add <i>Live data cards</i> on top, a <i>Plane taking off</i> (click along the runway, then into the sky) or a <i>Ship arriving at port</i>. Tilt the camera in the Camera step.</li>
+      <li><b>People &amp; hazards.</b> Layers → <i>People &amp; crowds</i> for crowds, protest marches, people fleeing or gathering; <i>Hazard zones</i> for nuclear / explosion blast rings, a spreading wildfire, deforestation over the years, and <i>Affected buildings</i> — only the real buildings inside the zone are raised in 3D (zoom in to a city and tilt the camera).</li>
+      <li><b>Green screen.</b> <i>Effects &amp; video → Green-screen video</i> removes the green background of your clip (e.g. a presenter). Or pick the <i>Green screen</i> base map in Look to key the whole animation out in your editor.</li>
+      <li><b>Train crash.</b> In Layers → <i>3D models</i>: <i>Train collision (head-on)</i>, <i>Train derails into another</i> or <i>Train rear-end crash</i>. Zoom in close (the trains are real size), draw the line of the track, press Finish, and tilt the camera. Pick the colours, number of cars, run-up and how violent it is.</li>
+      <li><b>Network analysis.</b> In Layers → <i>Network analysis</i>: click a place for a <i>drive / walk / cycle-time area</i>; click A, then B for a <i>route</i> that races car, bike, walking, train and plane; click an origin and then destinations for <i>OD flows</i>; outline a zone for a <i>geofence</i> with a vehicle that triggers alerts. While drawing, use the bar at the bottom of the map: <i>Undo point</i>, <i>Finish</i> or <i>Cancel</i>. A route finishes by itself after you click B. Type a place name in the layer settings to move a point there.</li>
+      <li><b>Quick add.</b> Press <kbd>/</kbd> anywhere, type what you want (“isochrone”, “cyclone”, “3D train”) and press Enter. The Layers step also has a search box and folding categories.</li>
+      <li><b>3D models.</b> In Layers → <i>3D models</i>: a train, car or ship <i>collision</i>, a <i>3D city</i> that grows up in an area, trains on a track, bombers, ships, the Global Hawk drone, NASA satellites, skyscrapers, wind turbines and oil rigs. Bombing runs and missile paths can use a 3D aircraft too — pick it under <i>3D model</i> in their settings.</li>
+      <li><b>Imagery.</b> Add a georeferenced image (PNG/JPG with its world file, a GeoTIFF or a KML/KMZ overlay) or any picture and line it up by dragging its corners. Use <i>Before / after</i> to swipe between two images, <i>Images through time</i> for a year-by-year sequence, or <i>Satellite through time</i> for archived Esri imagery.</li>
+      <li><b>Weather.</b> In Layers → Weather: draw a cyclone track point by point (set each point's category), place L / H pressure centres and fronts, drop city weather markers, add temperature, rainfall or wind over the view (made-up pattern or live data), and forecast panels or a warning banner. <i>Live satellite</i> shows the latest GOES / Meteosat / Himawari picture (or a loop of the last hours) to follow a cyclone; <i>Live radar</i> shows rain; <i>Live weather now</i> puts current weather and a forecast on the cities in view.</li>
+      <li><b>Film &amp; TV.</b> Add opening/cinematic/end titles, rolling credits, a channel logo, BREAKING NEWS and a ticker from <i>Titles &amp; TV news</i>; cinema bars are in Look. Add your own video, film grain, VHS, glitch, rain or camera shake from <i>Effects &amp; video</i>. Drop sounds from the sound library in Preview &amp; export.</li>
+      <li><b>Speed &amp; tracks.</b> Click a leg to change its speed or pick a 3D track (railway, bus lane, road, flight arc). Use the Slower / Faster buttons on any layer.</li>
+      <li><b>Timeline edits.</b> Shift + drag across the timeline and press Delete to cut a section out; <i>Freeze</i> holds the picture at the playhead; <i>+1 s</i> makes the scene longer. Captions, charts and HUD text can be dragged anywhere on the video.</li>
+      <li><b>Sound.</b> Cinematic sound effects are added automatically — explosions, aircraft, HUD beeps, wind when the camera zooms. Pick a background score and volumes in Preview &amp; export; switch sound off for any layer in its settings.</li>
+      <li><b>Globe.</b> Turn on the globe in Look, then pick “Earth zoom from space” in Camera. Search a place or type coordinates like <kbd>25.2, 55.27</kbd> to fly there.</li>
+      <li><b>Look.</b> Pick a map theme, place names, 3D mountains, line colour and symbol.</li>
+      <li><b>Signs.</b> Add boards, flags, photos and more. They pop up when the line reaches them.</li>
+      <li><b>Camera.</b> Film a fixed view, glide from a start view to an end view, or follow the line.</li>
+      <li><b>Preview &amp; export.</b> Set the stills and resolution, then render an MP4 right in your browser.</li>
+    </ol>
+    <p>Use <b>scenes</b> for separate parts of a trip; they are joined into one video. Drag scene tabs to reorder them, ✕ to remove one, and set a scene's length (up to many minutes) under the timeline. Keyboard: <kbd>Space</kbd> play/pause, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Delete</kbd> remove the selected point or sign.</p>
+  </div>
+</dialog>
+
+<dialog class="modal" id="faq-modal">
+  <div class="modal-head"><h3>FAQ</h3><button class="icon-x" data-close>✕</button></div>
+  <div class="prose">
+    <h4>Is it free? Do I need an account?</h4><p>Yes, it's free, and there's no account. Your projects are saved in this browser only.</p>
+    <h4>Where does my video get made?</h4><p>In your browser, frame by frame. Nothing is uploaded. Keep the tab open while it renders.</p>
+    <h4>Which browsers work?</h4><p>Recent Chrome, Edge, Safari and Firefox. Chrome and Edge make H.264 MP4s that play everywhere.</p>
+    <h4>How do I move a project to another computer?</h4><p>Use <i>Save file</i> in the editor, then open the file on the other computer.</p>
+    <h4>Can I use the videos commercially?</h4><p>Yes. Map credits are off in the video by default; the map and imagery providers ask to be credited, so turn <i>Map credits in video</i> on in Preview &amp; export, or credit them in your video description.</p>
+  </div>
+</dialog>
+
+<dialog class="modal" id="about-modal">
+  <div class="modal-head"><h3>About</h3><button class="icon-x" data-close>✕</button></div>
+  <div class="prose">
+    <p class="about-logo"><img src="assets/logo.svg" alt="GIS One Mapping Lab" width="200" /></p>
+    <p><b>GIS One Map Animator</b> is a tool for making animated maps. It runs entirely in your browser using MapLibre GL, OpenStreetMap data via OpenFreeMap, Esri imagery, AWS terrain tiles, Nominatim search and FOSSGIS OSRM routing.</p>
+    <p>Map creator by – <b>Tri Le</b> · GIS One Mapping Lab</p>
+  </div>
+</dialog>
+
+<input type="file" id="file-project" accept=".json,.mapanim,application/json,.gpx,.kml,.kmz,.igc,.geojson" hidden />
+<input type="file" id="file-route" accept=".gpx,.kml,.kmz,.igc,.geojson,.json" hidden />
+<input type="file" id="file-image" accept="image/*" hidden />
+<input type="file" id="file-sm" accept=".csv,.tsv,.txt,.geojson,.json" hidden />
+<input type="file" id="file-layers" accept=".geojson,.json,.kml,.kmz,.gpx" hidden />
+<input type="file" id="file-csv" accept=".csv,.tsv,.txt,text/csv" hidden />
+<input type="file" id="file-audio" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac" hidden />
+<input type="file" id="file-marker" accept="image/*" hidden />
+<input type="file" id="file-model" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" hidden />
+<input type="file" id="file-video" accept="video/*,.mp4,.webm,.mov" hidden />
+<input type="file" id="file-geoimg" multiple accept="image/*,.png,.jpg,.jpeg,.webp,.tif,.tiff,.pgw,.pngw,.jgw,.jpgw,.tfw,.wld,.j2w,.kml,.kmz" hidden />
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="js/auth.js?v=eeae03344f"></script>
+<script type="module" src="js/app.js?v=5a6037869b"></script>
+</body>
+</html>

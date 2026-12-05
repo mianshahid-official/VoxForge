@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "note": "Local test user for GIS One Map Animator",
+  "users": [
+    {
+      "u": "shahid",
+      "name": "Shahid",
+      "role": "admin",
+      "salt": "EbT/r/3dyY+XKxNxvlv18w==",
+      "hash": "G5WeGfr3KUH4Xv9t/qGj/OOf9OyhzGtR0WObC65Eiww=",
+      "iter": 150000
+    }
+  ]
+}
