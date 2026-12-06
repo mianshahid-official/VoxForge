@@ -71,7 +71,7 @@
 - **Node.js 18+** (with Playwright Chromium installed for map/motion rendering)
 - **FFmpeg** available on system `PATH`
 
-### Installation
+### Installation (One-Click on Windows)
 
 1. **Clone the repository:**
    ```bash
@@ -79,33 +79,21 @@
    cd VoxForge
    ```
 
-2. **Install Python dependencies:**
-   ```bash
-   pip install -r requirements.txt
-   ```
+2. **Run `install.bat` (recommended for a new PC):**
+   Double-click `install.bat` (or run it in `cmd`). It automatically:
+   - Checks Python 3.11+, Node.js 18+, and FFmpeg
+   - Creates `.venv` and installs `requirements.txt`
+   - Installs `app/engines/mapcast` + Playwright Chromium
+   - Installs and builds `app/engines/stickadox`
+   - Creates starter `.env`, `groq api.txt`, and `user_settings.json` from `*.example.*` templates
 
-3. **Install Node/Playwright engine dependencies:**
-   ```bash
-   cd app/engines/mapcast && npm install && npx playwright install chromium && cd ../../..
-   cd app/engines/stickadox && npm install && npm run build && cd ../../..
-   ```
+3. **Configure API keys:**
+   Add your Groq / Gemini API keys to `groq api.txt`, `gemini api.txt`, or `.env`.
 
-4. **Configure API keys:**
-   - Copy `.env.example` → `.env` (or `groq api.example.txt` → `groq api.txt`, `user_settings.example.json` → `user_settings.json`) and add your Groq / Gemini API keys.
-
-### Launch the Desktop App
-```bash
-# Windows launcher
-run.bat
-
-# Or directly with Python
-python scripts/run_app.py
-```
-
-### Launch the FastAPI Backend (Optional)
-```bash
-python scripts/run_backend.py
-```
+### Launch & Update
+- **Launch Desktop Studio:** Double-click `run.bat` (or run `python app/main.py`)
+- **One-Click Updater:** Double-click `update.bat` (pulls latest `VoxForge` changes while preserving your API keys, `user_settings.json`, `.venv`, and `projects/`)
+- **FastAPI Backend (Optional):** `python scripts/run_backend.py`
 
 ---
 

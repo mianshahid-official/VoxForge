@@ -1,36 +1,45 @@
 @echo off
-title PromptBeast Production Studio
+setlocal
+title VoxForge Studio
 color 0b
 
 echo =======================================================
-echo          PROMPTBEAST PRODUCTION STUDIO
+echo                   VOXFORGE STUDIO
 echo =======================================================
 echo.
 
-:: Check if Python is installed
-python --version >nul 2>&1
-if errorlevel 1 (
-    color 0c
-    echo [ERROR] Python is not found in your system PATH!
-    echo Please install Python 3.10+ and check 'Add python.exe to PATH'.
-    echo.
-    pause
-    exit
-)
-
-:: Set working directory and pythonpath
 cd /d "%~dp0"
 set "PYTHONPATH=%~dp0"
 
-echo Launching PromptBeast Desktop Studio...
-echo.
-python app\main.py
-if errorlevel 1 (
-    echo.
-    echo [PromptBeast Notice] Application closed with error. Check crash.log if needed.
-    echo.
-    pause
+set "PY_EXE=python"
+if exist ".venv\Scripts\python.exe" (
+    set "PY_EXE=.venv\Scripts\python.exe"
+) else if exist "venv\Scripts\python.exe" (
+    set "PY_EXE=venv\Scripts\python.exe"
 )
 
-:: Auto-close CMD window immediately upon normal application exit
-exit
+"%PY_EXE%" --version >nul 2>&1
+if errorlevel 1 (
+    color 0c
+    echo [ERROR] Python is not found in PATH and no .venv was found!
+    echo Run install.bat first, or install Python 3.10+ with 'Add python.exe to PATH'.
+    echo.
+    pause
+    exit /b 1
+)
+
+echo Using Python: %PY_EXE%
+echo Launching VoxForge Desktop Studio...
+echo.
+
+"%PY_EXE%" "app\main.py" %*
+if errorlevel 1 (
+    echo.
+    color 0c
+    echo [VoxForge Notice] Application closed with error. Check crash.log if needed.
+    echo.
+    pause
+    exit /b 1
+)
+
+exit /b 0
