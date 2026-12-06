@@ -1,8 +1,11 @@
 """
 FastAPI application entry point for PromptBeast backend.
 """
+import os
+from pathlib import Path
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from backend.api.router import api_router
 
@@ -50,6 +53,18 @@ def root_health():
         "gpu": backend_config.gpu_type,
         "version": "1.0.0"
     }
+
+
+@app.get("/api/v1/cloud-files/{project_id}/{filename}")
+def download_cloud_file(project_id: str, filename: str):
+    """Download generated prompt txt or rendered MP4 from Modal volume."""
+    safe_proj = Path(project_id).name
+    safe_file = Path(filename).name
+    vol_root = Path(os.environ.get("VOXFORGE_PROJECTS_DIR", "/data/projects"))
+    target = vol_root / safe_proj / safe_file
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail=f"File not found: {safe_proj}/{safe_file}")
+    return FileResponse(path=str(target), filename=safe_file)
 
 
 app.include_router(api_router)

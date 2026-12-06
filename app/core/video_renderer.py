@@ -378,10 +378,14 @@ class VideoRenderer:
                 full_filter = f"{base_filter},{trans_filter}" if trans_filter else base_filter
 
                 seg_file = temp_dir / f"seg_{i:04d}.ts"
+                use_nvenc = os.environ.get("VOXFORGE_USE_NVENC") == "1"
+                v_enc = (
+                    ["-c:v", "h264_nvenc", "-preset", "p1", "-rc", "vbr", "-cq", "19", "-b:v", "0"]
+                    if use_nvenc
+                    else ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "18"]
+                )
                 common_enc = [
-                    "-c:v", "libx264",
-                    "-preset", "ultrafast",
-                    "-crf", "18",
+                    *v_enc,
                     "-pix_fmt", "yuv420p",
                     "-colorspace", "bt709",
                     "-color_primaries", "bt709",
@@ -510,10 +514,14 @@ class VideoRenderer:
             else:
                 final_cmd.extend(["-map", "0:v", "-map", "1:a"])
 
+            use_nvenc = os.environ.get("VOXFORGE_USE_NVENC") == "1"
+            final_v_enc = (
+                ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "20", "-b:v", "0"]
+                if use_nvenc
+                else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]
+            )
             final_cmd.extend([
-                "-c:v", "libx264",
-                "-preset", "veryfast",
-                "-crf", "20",
+                *final_v_enc,
                 "-pix_fmt", "yuv420p",
                 "-c:a", "aac",
                 "-b:a", "192k",

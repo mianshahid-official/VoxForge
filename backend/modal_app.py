@@ -1,12 +1,14 @@
 """
 VoxForge Studio — Modal Cloud Deployment
-- CPU workers: FastAPI server + parallel Playwright map/motion/Stickadox renderers
-- T4 GPU worker: Final video compilation (FFmpeg)
+- CPU workers: FastAPI server, Stage 1-3 orchestration, and parallel Playwright map/motion/Stickadox renderers
+- T4 GPU worker: Final video compilation (FFmpeg with h264_nvenc)
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -15,6 +17,7 @@ import modal
 APP_NAME = "voxforge-studio"
 REMOTE_ROOT = "/root/voxforge"
 VOLUME_PATH = "/data/projects"
+PUBLIC_BASE_URL = "https://joybenny444--voxforge-studio-fastapi-app.us-east.modal.run"
 
 IGNORE_PATTERNS = [
     ".git",
@@ -75,7 +78,13 @@ voxforge_image = (
         "numpy>=1.26.0",
         "python-multipart>=0.0.9",
     )
-    .env({"PYTHONPATH": REMOTE_ROOT, "PYTHONUNBUFFERED": "1"})
+    .env(
+        {
+            "PYTHONPATH": REMOTE_ROOT,
+            "PYTHONUNBUFFERED": "1",
+            "VOXFORGE_PROJECTS_DIR": VOLUME_PATH,
+        }
+    )
     .add_local_dir("app", remote_path=f"{REMOTE_ROOT}/app", copy=True, ignore=IGNORE_PATTERNS)
     .add_local_dir("backend", remote_path=f"{REMOTE_ROOT}/backend", copy=True, ignore=IGNORE_PATTERNS)
     .add_local_dir("config", remote_path=f"{REMOTE_ROOT}/config", copy=True, ignore=IGNORE_PATTERNS)
@@ -103,7 +112,7 @@ app = modal.App(
 )
 @modal.asgi_app()
 def fastapi_app():
-    """FastAPI backend endpoint running on a CPU container."""
+    """FastAPI backend + cloud file download server (CPU container)."""
     sys.path.insert(0, REMOTE_ROOT)
     os.chdir(REMOTE_ROOT)
     from backend.server import app as web_app
@@ -120,8 +129,8 @@ def fastapi_app():
 )
 def render_scene_worker(job: Dict[str, Any]) -> Dict[str, Any]:
     """
-    CPU worker for rendering a single map, custom HTML/SVG, or motion scene.
-    Intended to be fanned out in parallel via `render_scene_worker.map(jobs)`.
+    CPU worker for rendering a single map or custom HTML/SVG/motion scene.
+    Fanned out in parallel via `render_scene_worker.map(jobs)`.
     """
     sys.path.insert(0, REMOTE_ROOT)
     os.chdir(REMOTE_ROOT)
@@ -149,26 +158,230 @@ def render_scene_worker(job: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @app.function(
+    cpu=4.0,
+    memory=8192,
+    timeout=3600,
+    volumes={VOLUME_PATH: projects_volume},
+)
+def prepare_project_cloud(
+    project_id: str,
+    script_text: str,
+    speech_json_text: str,
+    audio_filename: str,
+    style_id: str = "century_old_photograph",
+    subject_id: str = "history",
+    animation_ratio: float = 0.5,
+) -> Dict[str, Any]:
+    """
+    CPU orchestrator on Modal:
+    1. Runs Stage 1 (Story Intelligence) & Stage 2 (Storyboard with animation_ratio)
+    2. Runs Stage 3 image-prompt expansion + map/HTML spec generation
+    3. Fans out map & custom HTML/SVG rendering across up to 20 Modal CPU workers
+    4. Saves timeline.json + image_prompts_only.txt to Volume and returns download URL
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    sys.path.insert(0, REMOTE_ROOT)
+    os.chdir(REMOTE_ROOT)
+
+    from app.ai.gemini_engine import GeminiEngine
+    from app.ai.groq_engine import GroqEngine
+    from app.core.map_engine import MapEngine
+    from app.core.motion_engine import MotionGraphicsEngine
+    from app.models.project import ProjectConfig
+    from app.models.timeline import NarrationData
+    from app.presets.loader import PresetManager
+    from backend.pipeline.stage1_story_intelligence import Stage1StoryIntelligence
+    from backend.pipeline.stage2_visual_storyboard import Stage2VisualStoryboard
+    from backend.pipeline.stage3_prompt_generation import Stage3PromptGeneration
+
+    projects_volume.reload()
+    proj_dir = Path(VOLUME_PATH) / Path(project_id).name
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    maps_dir = proj_dir / "maps"
+    motion_dir = proj_dir / "motion"
+    stick_dir = proj_dir / "stickadox"
+    for d in (maps_dir, motion_dir, stick_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    (proj_dir / "script.txt").write_text(script_text, encoding="utf-8")
+    (proj_dir / "speech.json").write_text(speech_json_text, encoding="utf-8")
+
+    sp = json.loads(speech_json_text)
+    if "duration_seconds" not in sp:
+        words = sp.get("words") or []
+        sp["duration_seconds"] = float(words[-1].get("end", 0.0)) if words else 0.0
+    narration = NarrationData.model_validate(sp)
+
+    gem = GeminiEngine()
+    groq = GroqEngine()
+    llm_engine = gem if gem.has_keys() else groq
+
+    style_preset = PresetManager.get_style_by_id(style_id)
+    subject_preset = PresetManager.get_subject_by_id(subject_id)
+    cfg = ProjectConfig(
+        subject_id=subject_id,
+        visual_style_id=style_id,
+        animation_ratio=float(animation_ratio),
+    )
+
+    print(f"[STAGE 1] Running Story Intelligence ({len(script_text)} chars)...", flush=True)
+    story_intel = Stage1StoryIntelligence.execute(
+        story_text=script_text,
+        subject_preset=subject_preset,
+        style_preset=style_preset,
+        engine=llm_engine,
+    )
+
+    print(f"[STAGE 2] Running Visual Storyboard (animation_ratio={animation_ratio})...", flush=True)
+    scenes = Stage2VisualStoryboard.execute(
+        story_intelligence=story_intel,
+        narration=narration,
+        story_text=script_text,
+        style_preset=style_preset,
+        config=cfg,
+        engine=llm_engine,
+        animation_ratio=float(animation_ratio),
+    )
+
+    map_scenes = [s for s in scenes if s.is_map_scene]
+    stick_scenes = [s for s in scenes if not s.is_map_scene and s.is_stickadox_scene]
+    motion_scenes = [s for s in scenes if s.needs_image_prompt and s.is_motion_scene]
+    print(
+        f"[STAGE 3] Total={len(scenes)} | Maps={len(map_scenes)} | Stickadox={len(stick_scenes)} | Motion={len(motion_scenes)}",
+        flush=True,
+    )
+
+    story_ctx = str(getattr(story_intel, "story_bible", {}).get("logline", "") or "")
+    style_label = getattr(style_preset, "name", None) or style_id
+
+    # Generate image prompts + design map/HTML specs in parallel
+    def _design_maps():
+        if not map_scenes:
+            return
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            def _dm(sc):
+                sc.map_spec = MapEngine.direct_map_spec_with_llm(sc, story_context=story_ctx, style_name=style_label, engine=llm_engine)
+            list(pool.map(_dm, map_scenes))
+
+    def _design_html(target_list):
+        if not target_list:
+            return
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            def _dh(sc):
+                sc.motion_spec = MotionGraphicsEngine.direct_custom_html_with_llm(
+                    sc, story_context=story_ctx, style_id=style_id, engine=llm_engine, width=1280, height=720, fps=24
+                )
+            list(pool.map(_dh, target_list))
+
+    def _gen_prompts():
+        Stage3PromptGeneration.execute(
+            storyboard=[s for s in scenes if s.needs_image_prompt],
+            story_intelligence=story_intel,
+            style_preset=style_preset,
+            engine=llm_engine,
+            config=cfg,
+            maps_dir=None,
+            force_regenerate=True,
+        )
+
+    # Clear map/motion engines inside _gen_prompts by passing only non-map, non-motion image scenes, or run directly:
+    img_only = [s for s in scenes if s.needs_image_prompt and not s.is_motion_scene]
+    with ThreadPoolExecutor(max_workers=4) as top_pool:
+        f_prompts = top_pool.submit(
+            Stage3PromptGeneration.execute,
+            storyboard=img_only,
+            story_intelligence=story_intel,
+            style_preset=style_preset,
+            engine=llm_engine,
+            config=cfg,
+            force_regenerate=True,
+        )
+        f_maps = top_pool.submit(_design_maps)
+        f_stick = top_pool.submit(_design_html, stick_scenes)
+        f_mot = top_pool.submit(_design_html, motion_scenes)
+        f_prompts.result()
+        f_maps.result()
+        f_stick.result()
+        f_mot.result()
+
+    # Fan out Playwright rendering across up to 20 Modal CPU containers!
+    jobs = []
+    for sc in map_scenes:
+        jobs.append({"kind": "map", "scene": sc.model_dump(), "output_dir": str(maps_dir), "width": 1280, "height": 720, "fps": 24})
+    for sc in stick_scenes:
+        jobs.append({"kind": "stick", "scene": sc.model_dump(), "output_dir": str(stick_dir), "width": 1280, "height": 720, "fps": 24})
+    for sc in motion_scenes:
+        jobs.append({"kind": "motion", "scene": sc.model_dump(), "output_dir": str(motion_dir), "width": 1280, "height": 720, "fps": 24})
+
+    print(f"[MODAL FAN-OUT] Rendering {len(jobs)} animated clips across parallel CPU workers...", flush=True)
+    rendered_map: Dict[str, str] = {}
+    if jobs:
+        for res in render_scene_worker.map(jobs):
+            if res.get("output"):
+                rendered_map[f"{res['kind']}:{res['scene_id']}"] = res["output"]
+
+    for sc in map_scenes:
+        sc.map_video_path = rendered_map.get(f"map:{sc.scene_id}") or str(maps_dir / f"scene_{sc.scene_id}.mp4")
+    for sc in stick_scenes:
+        p = rendered_map.get(f"stick:{sc.scene_id}")
+        sc.stickadox_video_path = p
+        sc.motion_video_path = p
+        sc.prompt = f"[CUSTOM ANIMATION] {sc.visual_subject}"
+    for sc in motion_scenes:
+        sc.motion_video_path = rendered_map.get(f"motion:{sc.scene_id}")
+
+    # Write prompts_only.txt (only scenes needing user-generated still images)
+    prompt_lines = []
+    still_count = 0
+    for sc in scenes:
+        if sc.needs_image_prompt and not sc.rendered_video_path:
+            still_count += 1
+            prompt_lines.append((sc.prompt or sc.visual_description or sc.visual_subject).strip())
+
+    prompts_txt = "\n\n".join(prompt_lines) + "\n"
+    (proj_dir / "image_prompts_only.txt").write_text(prompts_txt, encoding="utf-8")
+
+    timeline_payload = {
+        "project_id": project_id,
+        "audio_filename": audio_filename,
+        "duration_seconds": narration.duration_seconds,
+        "total_scenes": len(scenes),
+        "still_image_scenes": still_count,
+        "scenes": [sc.model_dump() for sc in scenes],
+    }
+    (proj_dir / "timeline.json").write_text(json.dumps(timeline_payload, indent=2), encoding="utf-8")
+    projects_volume.commit()
+
+    prompts_url = f"{PUBLIC_BASE_URL}/api/v1/cloud-files/{project_id}/image_prompts_only.txt"
+    return {
+        "project_id": project_id,
+        "total_scenes": len(scenes),
+        "still_image_scenes": still_count,
+        "map_videos": len(map_scenes),
+        "stickadox_videos": len(stick_scenes),
+        "motion_videos": len(motion_scenes),
+        "prompts_url": prompts_url,
+        "prompts_text": prompts_txt,
+    }
+
+
+@app.function(
     gpu="T4",
     cpu=4.0,
     memory=8192,
     timeout=1800,
     volumes={VOLUME_PATH: projects_volume},
 )
-def render_final_video_gpu(
-    project_name: str,
-    scenes_data: List[Dict[str, Any]],
-    audio_path: str,
-    output_video_path: str,
-    narration_data: Dict[str, Any] | None = None,
-) -> Dict[str, Any]:
+def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip") -> Dict[str, Any]:
     """
-    T4 GPU container for final FFmpeg video compilation.
+    T4 GPU container for final FFmpeg video compilation (using h264_nvenc).
+    Extracts uploaded images.zip, binds all scenes, and outputs final_video.mp4.
     """
-    import subprocess
-
     sys.path.insert(0, REMOTE_ROOT)
     os.chdir(REMOTE_ROOT)
+    os.environ["VOXFORGE_USE_NVENC"] = "1"
+
     from app.core.video_renderer import VideoRenderer
     from app.models.scene import VisualScene
     from app.models.timeline import NarrationData
@@ -181,16 +394,37 @@ def render_final_video_gpu(
     )
 
     projects_volume.reload()
-    nvenc_check = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-encoders"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    has_nvenc = "h264_nvenc" in (nvenc_check.stdout or "")
+    proj_dir = Path(VOLUME_PATH) / Path(project_id).name
+    tl = json.loads((proj_dir / "timeline.json").read_text(encoding="utf-8"))
+    sp = json.loads((proj_dir / "speech.json").read_text(encoding="utf-8"))
+    if "duration_seconds" not in sp:
+        sp["duration_seconds"] = float(tl.get("duration_seconds", 0.0))
+    narration = NarrationData.model_validate(sp)
 
-    scenes = [VisualScene.model_validate(s) for s in scenes_data]
-    narration = NarrationData.model_validate(narration_data) if narration_data else None
+    images_dir = proj_dir / "images"
+    images_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = proj_dir / Path(images_zip_name).name
+    if zip_path.is_file():
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(images_dir)
+
+    img_files = sorted(
+        [p for p in images_dir.rglob("*") if p.is_file() and p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")],
+        key=lambda p: p.name,
+    )
+    img_cursor = 0
+    scenes = []
+    for item in tl["scenes"]:
+        sc = VisualScene.model_validate(item)
+        if sc.needs_image_prompt and not sc.rendered_video_path:
+            if img_cursor < len(img_files):
+                sc.image_path = str(img_files[img_cursor])
+                img_cursor += 1
+        scenes.append(sc)
+
+    audio_path = proj_dir / tl["audio_filename"]
+    out_mp4 = proj_dir / "final_video.mp4"
+
     cfg = VideoRenderSettings(
         aspect_ratio=AspectRatio.LANDSCAPE_16_9,
         fps=30,
@@ -198,19 +432,26 @@ def render_final_video_gpu(
         video_overlay=VideoOverlay.SUBTLE_VIGNETTE,
         transition_style=TransitionStyle.RANDOM,
     )
-    out = VideoRenderer.render_video_sync(
+
+    def _on_prog(pct, msg):
+        print(f"[T4 RENDER {pct:5.1f}%] {msg}", flush=True)
+
+    VideoRenderer.render_video_sync(
         scenes=scenes,
-        audio_path=audio_path,
-        output_video_path=output_video_path,
+        audio_path=str(audio_path),
+        output_video_path=str(out_mp4),
         settings=cfg,
         narration=narration,
+        progress_callback=_on_prog,
     )
     projects_volume.commit()
+
+    video_url = f"{PUBLIC_BASE_URL}/api/v1/cloud-files/{project_id}/final_video.mp4"
     return {
-        "project": project_name,
-        "output": out,
-        "gpu": "T4",
-        "has_nvenc": has_nvenc,
+        "project_id": project_id,
+        "video_url": video_url,
+        "size_mb": round(out_mp4.stat().st_size / (1024 * 1024), 2),
+        "images_bound": img_cursor,
     }
 
 
