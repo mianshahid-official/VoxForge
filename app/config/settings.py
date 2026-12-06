@@ -16,6 +16,28 @@ from app.config.constants import (
 )
 
 
+def load_project_dotenv() -> None:
+    """Load key=value pairs from .env into os.environ without overriding existing env vars."""
+    base_dir = Path(__file__).resolve().parent.parent.parent
+    for env_path in (base_dir / ".env", Path.cwd() / ".env"):
+        if not env_path.is_file():
+            continue
+        try:
+            for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                if line.startswith("export "):
+                    line = line[7:].strip()
+                key, val = line.split("=", 1)
+                key = key.strip()
+                val = val.strip().strip('"').strip("'")
+                if key and val and key not in os.environ:
+                    os.environ[key] = val
+        except Exception:
+            pass
+
+
 def get_default_workspace_dir() -> Path:
     base_dir = Path(__file__).resolve().parent.parent.parent
     proj_dir = base_dir / "projects"
@@ -57,6 +79,7 @@ class SettingsManager:
 
     @classmethod
     def load_settings(cls) -> AppSettings:
+        load_project_dotenv()
         path = cls.get_settings_file_path()
         base_dir = Path(__file__).resolve().parent.parent.parent
         default_ws = str(get_default_workspace_dir().resolve())
@@ -118,23 +141,21 @@ class SettingsManager:
                     settings.api_key = settings.api_keys[0].strip()
                 settings.api_key = settings.api_keys[0].strip()
 
-            # Auto-discover from local groq api.txt if keys are still empty
+            # Auto-populate keys from .env / environment variables if empty
             if not settings.api_keys:
-                candidate_api_files = [
-                    base_dir / "groq api.txt",
-                    Path.cwd() / "groq api.txt",
-                ]
-                for caf in candidate_api_files:
-                    if caf.exists():
-                        try:
-                            with open(caf, "r", encoding="utf-8") as f:
-                                k_list = [ln.strip() for ln in f if ln.strip().startswith("gsk_")]
-                                if k_list:
-                                    settings.api_keys = k_list
-                                    settings.api_key = k_list[0]
-                                    break
-                        except Exception:
-                            pass
+                env_groq = os.environ.get("GROQ_API_KEYS") or os.environ.get("GROQ_API_KEY") or os.environ.get("PROMPTBEAST_API_KEY")
+                if env_groq:
+                    k_list = [k.strip() for k in env_groq.split(",") if k.strip()]
+                    if k_list:
+                        settings.api_keys = k_list
+                        settings.api_key = k_list[0]
+            if not settings.gemini_api_keys:
+                env_gem = os.environ.get("GEMINI_API_KEYS") or os.environ.get("GEMINI_API_KEY")
+                if env_gem:
+                    g_list = [k.strip() for k in env_gem.split(",") if k.strip()]
+                    if g_list:
+                        settings.gemini_api_keys = g_list
+                        settings.gemini_api_key = g_list[0]
 
             cls.save_settings(settings)
             return settings

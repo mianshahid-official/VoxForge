@@ -85,10 +85,10 @@
    - Creates `.venv` and installs `requirements.txt`
    - Installs `app/engines/mapcast` + Playwright Chromium
    - Installs and builds `app/engines/stickadox`
-   - Creates starter `.env`, `groq api.txt`, and `user_settings.json` from `*.example.*` templates
+   - Creates starter `.env` and `user_settings.json` from `*.example.*` templates
 
 3. **Configure API keys:**
-   Add your Groq / Gemini API keys to `groq api.txt`, `gemini api.txt`, or `.env`.
+   Add your `GROQ_API_KEYS` and `GEMINI_API_KEYS` to `.env`.
 
 ### Launch & Update
 - **Launch Desktop Studio:** Double-click `run.bat` (or run `python app/main.py`)

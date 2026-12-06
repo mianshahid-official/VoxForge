@@ -123,7 +123,6 @@ popd
 echo.
 echo [5/5] Creating starter config files ^(if missing^)...
 if not exist ".env" if exist ".env.example" copy /y ".env.example" ".env" >nul
-if not exist "groq api.txt" if exist "groq api.example.txt" copy /y "groq api.example.txt" "groq api.txt" >nul
 if not exist "user_settings.json" if exist "user_settings.example.json" copy /y "user_settings.example.json" "user_settings.json" >nul
 
 echo.
@@ -139,7 +138,7 @@ echo ============================================================
 echo   [DONE] VoxForge Studio installation complete!
 echo ============================================================
 echo   Next steps:
-echo     1. Add your API keys to "groq api.txt", "gemini api.txt", or ".env"
+echo     1. Add your GROQ_API_KEYS / GEMINI_API_KEYS to ".env"
 echo     2. Ensure FFmpeg is in PATH ^(winget install Gyan.FFmpeg^)
 echo     3. Double-click run.bat to launch VoxForge Studio!
 echo ============================================================
