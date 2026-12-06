@@ -70,11 +70,45 @@ def _resolve_images_zip(target: Path) -> tuple[Path, bool]:
 
 
 def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description="VoxForge Studio - Modal Cloud Runner")
+    parser.add_argument("folder", nargs="?", help="Folder containing audio, speech.json, script.txt")
+    parser.add_argument("--ratio", type=float, default=None, help="Animation ratio (e.g. 0.5 for 50/50)")
+    parser.add_argument("--style", default=None, help="Visual style ID (e.g. century_old_photograph)")
+    parser.add_argument("--prepare-only", action="store_true", help="Stop after generating prompts + cloud animations")
+    parser.add_argument("--render-only", nargs=2, metavar=("PROJECT_ID", "IMAGES_PATH"), help="Upload images and render final video for existing Modal project_id")
+    args = parser.parse_args()
+
     print("============================================================")
     print("   VOXFORGE STUDIO - MODAL CLOUD RUNNER (joybenny444)")
     print("============================================================\n")
 
-    raw_folder = sys.argv[1] if len(sys.argv) > 1 else input("Enter folder path (audio + speech.json + script.txt): ")
+    vol = modal.Volume.from_name("voxforge-projects", create_if_missing=True)
+
+    if args.render_only:
+        project_id, raw_imgs = args.render_only
+        folder = _clean_path(args.folder) if args.folder else Path.cwd()
+        zip_path, is_tmp = _resolve_images_zip(_clean_path(raw_imgs))
+        try:
+            print(f"[3/4] Uploading {zip_path.name} to Modal Volume ({project_id})...")
+            with vol.batch_upload(force=True) as batch:
+                batch.put_file(str(zip_path), f"{project_id}/images.zip")
+        finally:
+            if is_tmp and zip_path.exists():
+                zip_path.unlink(missing_ok=True)
+        print("[4/4] Rendering final_video.mp4 across 4 parallel Modal L4 GPUs (h264_nvenc)...")
+        render_fn = modal.Function.from_name("voxforge-studio", "render_final_video_gpu")
+        render_res = render_fn.remote(project_id=project_id, images_zip_name="images.zip")
+        out_local = folder / "final_video.mp4"
+        print(f"Downloading final_video.mp4 ({render_res['size_mb']} MB) to {out_local}...")
+        with open(out_local, "wb") as f:
+            for chunk in vol.read_file(f"{project_id}/final_video.mp4"):
+                f.write(chunk)
+        print(f"\n[VIDEO COMPLETE] Local: {out_local} | URL: {render_res['video_url']}")
+        return
+
+    raw_folder = args.folder or input("Enter folder path (audio + speech.json + script.txt): ")
     folder = _clean_path(raw_folder)
     if not folder.is_dir():
         print(f"[ERROR] Folder not found: {folder}")
@@ -88,21 +122,27 @@ def main():
         print(f"  script.txt:  {script_path}")
         sys.exit(1)
 
-    ratio_raw = input("Animation ratio (0.5 for 50/50, Enter for 0.5): ").strip()
-    animation_ratio = float(ratio_raw) if ratio_raw else 0.5
-    style_raw = input("Visual style ID (Enter for century_old_photograph): ").strip()
-    style_id = style_raw or "century_old_photograph"
+    if args.ratio is not None:
+        animation_ratio = args.ratio
+    else:
+        ratio_raw = input("Animation ratio (0.5 for 50/50, Enter for 0.5): ").strip()
+        animation_ratio = float(ratio_raw) if ratio_raw else 0.5
+
+    if args.style is not None:
+        style_id = args.style
+    else:
+        style_raw = input("Visual style ID (Enter for century_old_photograph): ").strip()
+        style_id = style_raw or "century_old_photograph"
 
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", folder.name).strip("_")[:36] or "project"
     project_id = f"{slug}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     print(f"\n[1/4] Project ID: {project_id}")
     print(f"      Uploading {audio_path.name} to Modal Volume...")
 
-    vol = modal.Volume.from_name("voxforge-projects", create_if_missing=True)
     with vol.batch_upload(force=True) as batch:
         batch.put_file(str(audio_path), f"{project_id}/{audio_path.name}")
 
-    print("[2/4] Running Stage 1-3 + parallel CPU workers on Modal...")
+    print("[2/4] Running Stage 1-3 + up to 30 parallel CPU workers on Modal...")
     prepare_fn = modal.Function.from_name("voxforge-studio", "prepare_project_cloud")
     res = prepare_fn.remote(
         project_id=project_id,
@@ -118,11 +158,15 @@ def main():
 
     print("\n============================================================")
     print("  [PROMPTS READY]")
+    print(f"  Project ID:    {project_id}")
     print(f"  Total Scenes:  {res['total_scenes']} | Still Prompts: {res['still_image_scenes']}")
     print(f"  Animations:    {res['map_videos']} maps, {res['stickadox_videos']} stickadox, {res['motion_videos']} motion")
     print(f"  Saved locally: {local_prompts}")
     print(f"  Download URL:  {res['prompts_url']}")
     print("============================================================\n")
+
+    if args.prepare_only:
+        return
 
     while True:
         raw_imgs = input("Paste path to images .zip (or folder containing .zip / images): ")

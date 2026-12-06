@@ -1,12 +1,13 @@
 """
 VoxForge Studio — Modal Cloud Deployment
-- CPU workers: FastAPI server, Stage 1-3 orchestration, and parallel Playwright map/motion/Stickadox renderers
-- T4 GPU worker: Final video compilation (FFmpeg with h264_nvenc)
+- 30 parallel CPU workers: FastAPI server, Stage 1-3 orchestration, Playwright map/motion/Stickadox renderers
+- 4 parallel L4 GPU workers: Chunked Stage 4 FFmpeg compilation (h264_nvenc) + fast concat
 """
 from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -124,13 +125,12 @@ def fastapi_app():
     cpu=4.0,
     memory=4096,
     timeout=900,
-    max_containers=20,
+    max_containers=30,
     volumes={VOLUME_PATH: projects_volume},
 )
 def render_scene_worker(job: Dict[str, Any]) -> Dict[str, Any]:
     """
-    CPU worker for rendering a single map or custom HTML/SVG/motion scene.
-    Fanned out in parallel via `render_scene_worker.map(jobs)`.
+    CPU worker (up to 30 parallel containers) for rendering maps & custom HTML/SVG/motion clips.
     """
     sys.path.insert(0, REMOTE_ROOT)
     os.chdir(REMOTE_ROOT)
@@ -176,7 +176,7 @@ def prepare_project_cloud(
     CPU orchestrator on Modal:
     1. Runs Stage 1 (Story Intelligence) & Stage 2 (Storyboard with animation_ratio)
     2. Runs Stage 3 image-prompt expansion + map/HTML spec generation
-    3. Fans out map & custom HTML/SVG rendering across up to 20 Modal CPU workers
+    3. Fans out map & custom HTML/SVG rendering across up to 30 Modal CPU workers
     4. Saves timeline.json + image_prompts_only.txt to Volume and returns download URL
     """
     from concurrent.futures import ThreadPoolExecutor
@@ -255,7 +255,6 @@ def prepare_project_cloud(
     story_ctx = str(getattr(story_intel, "story_bible", {}).get("logline", "") or "")
     style_label = getattr(style_preset, "name", None) or style_id
 
-    # Generate image prompts + design map/HTML specs in parallel
     def _design_maps():
         if not map_scenes:
             return
@@ -274,28 +273,22 @@ def prepare_project_cloud(
                 )
             list(pool.map(_dh, target_list))
 
-    def _gen_prompts():
-        Stage3PromptGeneration.execute(
-            storyboard=[s for s in scenes if s.needs_image_prompt],
-            story_intelligence=story_intel,
-            style_preset=style_preset,
-            engine=llm_engine,
-            config=cfg,
-            maps_dir=None,
-            force_regenerate=True,
-        )
+    non_img_set = {s.scene_id for s in (map_scenes + stick_scenes + motion_scenes)}
+    for s in scenes:
+        if s.scene_id in non_img_set:
+            s.is_approved = True
+            if not (s.prompt and s.prompt.strip()):
+                s.prompt = f"[ANIMATION] {s.visual_subject or s.scene_id}"
 
-    # Clear map/motion engines inside _gen_prompts by passing only non-map, non-motion image scenes, or run directly:
-    img_only = [s for s in scenes if s.needs_image_prompt and not s.is_motion_scene]
     with ThreadPoolExecutor(max_workers=4) as top_pool:
         f_prompts = top_pool.submit(
             Stage3PromptGeneration.execute,
-            storyboard=img_only,
+            storyboard=scenes,
             story_intelligence=story_intel,
             style_preset=style_preset,
             engine=llm_engine,
             config=cfg,
-            force_regenerate=True,
+            force_regenerate=False,
         )
         f_maps = top_pool.submit(_design_maps)
         f_stick = top_pool.submit(_design_html, stick_scenes)
@@ -305,7 +298,10 @@ def prepare_project_cloud(
         f_stick.result()
         f_mot.result()
 
-    # Fan out Playwright rendering across up to 20 Modal CPU containers!
+    for s in scenes:
+        if s.scene_id in non_img_set:
+            s.is_approved = False
+
     jobs = []
     for sc in map_scenes:
         jobs.append({"kind": "map", "scene": sc.model_dump(), "output_dir": str(maps_dir), "width": 1280, "height": 720, "fps": 24})
@@ -314,7 +310,7 @@ def prepare_project_cloud(
     for sc in motion_scenes:
         jobs.append({"kind": "motion", "scene": sc.model_dump(), "output_dir": str(motion_dir), "width": 1280, "height": 720, "fps": 24})
 
-    print(f"[MODAL FAN-OUT] Rendering {len(jobs)} animated clips across parallel CPU workers...", flush=True)
+    print(f"[MODAL FAN-OUT] Rendering {len(jobs)} animated clips across up to 30 CPU workers...", flush=True)
     rendered_map: Dict[str, str] = {}
     if jobs:
         for res in render_scene_worker.map(jobs):
@@ -331,7 +327,6 @@ def prepare_project_cloud(
     for sc in motion_scenes:
         sc.motion_video_path = rendered_map.get(f"motion:{sc.scene_id}")
 
-    # Write prompts_only.txt (only scenes needing user-generated still images)
     prompt_lines = []
     still_count = 0
     for sc in scenes:
@@ -367,16 +362,16 @@ def prepare_project_cloud(
 
 
 @app.function(
-    gpu="T4",
-    cpu=4.0,
-    memory=8192,
+    gpu="L4",
+    cpu=8.0,
+    memory=12288,
     timeout=1800,
+    max_containers=4,
     volumes={VOLUME_PATH: projects_volume},
 )
-def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip") -> Dict[str, Any]:
+def render_chunk_l4(chunk_job: Dict[str, Any]) -> Dict[str, Any]:
     """
-    T4 GPU container for final FFmpeg video compilation (using h264_nvenc).
-    Extracts uploaded images.zip, binds all scenes, and outputs final_video.mp4.
+    One of up to 4 parallel L4 GPU workers rendering a timeline chunk with h264_nvenc.
     """
     sys.path.insert(0, REMOTE_ROOT)
     os.chdir(REMOTE_ROOT)
@@ -394,12 +389,78 @@ def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip")
     )
 
     projects_volume.reload()
+    chunk_idx = int(chunk_job["chunk_idx"])
+    proj_dir = Path(chunk_job["proj_dir"])
+    chunks_dir = proj_dir / "chunks"
+    chunks_dir.mkdir(parents=True, exist_ok=True)
+
+    audio_full = proj_dir / chunk_job["audio_filename"]
+    t0 = float(chunk_job["t0"])
+    t1 = float(chunk_job["t1"])
+    chunk_dur = max(0.5, t1 - t0)
+
+    chunk_audio = chunks_dir / f"chunk_{chunk_idx:02d}.wav"
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-ss", f"{t0:.3f}", "-t", f"{chunk_dur:.3f}",
+            "-i", str(audio_full),
+            "-ar", "44100", "-ac", "2",
+            str(chunk_audio),
+        ],
+        check=True,
+    )
+
+    scenes = [VisualScene.model_validate(s) for s in chunk_job["scenes"]]
+    narration = NarrationData.model_validate(chunk_job["narration"]) if chunk_job.get("narration") else None
+    chunk_mp4 = chunks_dir / f"chunk_{chunk_idx:02d}.mp4"
+
+    cfg = VideoRenderSettings(
+        aspect_ratio=AspectRatio.LANDSCAPE_16_9,
+        fps=30,
+        motion_preset=MotionPreset.SUBTLE_ALTERNATING,
+        video_overlay=VideoOverlay.SUBTLE_VIGNETTE,
+        transition_style=TransitionStyle.RANDOM,
+    )
+
+    def _on_prog(pct, msg):
+        if int(pct) % 20 == 0 or pct >= 99:
+            print(f"[L4 CHUNK {chunk_idx} {pct:5.1f}%] {msg}", flush=True)
+
+    VideoRenderer.render_video_sync(
+        scenes=scenes,
+        audio_path=str(chunk_audio),
+        output_video_path=str(chunk_mp4),
+        settings=cfg,
+        narration=narration,
+        progress_callback=_on_prog,
+    )
+    projects_volume.commit()
+    return {"chunk_idx": chunk_idx, "path": str(chunk_mp4)}
+
+
+@app.function(
+    gpu="L4",
+    cpu=8.0,
+    memory=12288,
+    timeout=1800,
+    volumes={VOLUME_PATH: projects_volume},
+)
+def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip") -> Dict[str, Any]:
+    """
+    Splits the timeline across 4 parallel L4 GPU workers (h264_nvenc), then fast-concats final_video.mp4.
+    """
+    sys.path.insert(0, REMOTE_ROOT)
+    os.chdir(REMOTE_ROOT)
+
+    from app.models.scene import VisualScene
+
+    projects_volume.reload()
     proj_dir = Path(VOLUME_PATH) / Path(project_id).name
     tl = json.loads((proj_dir / "timeline.json").read_text(encoding="utf-8"))
     sp = json.loads((proj_dir / "speech.json").read_text(encoding="utf-8"))
     if "duration_seconds" not in sp:
         sp["duration_seconds"] = float(tl.get("duration_seconds", 0.0))
-    narration = NarrationData.model_validate(sp)
 
     images_dir = proj_dir / "images"
     images_dir.mkdir(parents=True, exist_ok=True)
@@ -413,7 +474,7 @@ def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip")
         key=lambda p: p.name,
     )
     img_cursor = 0
-    scenes = []
+    scenes: List[VisualScene] = []
     for item in tl["scenes"]:
         sc = VisualScene.model_validate(item)
         if sc.needs_image_prompt and not sc.rendered_video_path:
@@ -422,27 +483,71 @@ def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip")
                 img_cursor += 1
         scenes.append(sc)
 
-    audio_path = proj_dir / tl["audio_filename"]
+    num_chunks = min(4, max(1, len(scenes) // 10 or 1))
+    chunk_size = (len(scenes) + num_chunks - 1) // num_chunks
+    raw_words = sp.get("words") or []
+
+    chunk_jobs = []
+    for k in range(num_chunks):
+        sub = scenes[k * chunk_size : (k + 1) * chunk_size]
+        if not sub:
+            continue
+        t0 = float(sub[0].start)
+        t1 = float(sub[-1].end)
+        min_wi = min(s.start_word_index for s in sub)
+        max_wi = max(s.end_word_index for s in sub)
+
+        shifted_scenes = []
+        for s in sub:
+            d = s.model_dump()
+            d["start"] = round(float(s.start) - t0, 3)
+            d["end"] = round(float(s.end) - t0, 3)
+            d["start_word_index"] = max(0, int(s.start_word_index) - min_wi)
+            d["end_word_index"] = max(0, int(s.end_word_index) - min_wi)
+            shifted_scenes.append(d)
+
+        chunk_words = []
+        for w in raw_words[min_wi : max_wi + 1]:
+            wd = dict(w)
+            wd["start"] = max(0.0, round(float(wd.get("start", 0.0)) - t0, 3))
+            wd["end"] = max(0.0, round(float(wd.get("end", 0.0)) - t0, 3))
+            chunk_words.append(wd)
+
+        chunk_narr = {
+            "text": " ".join(w.get("word", "") for w in chunk_words),
+            "duration_seconds": round(t1 - t0, 3),
+            "words": chunk_words,
+        }
+        chunk_jobs.append(
+            {
+                "chunk_idx": k,
+                "proj_dir": str(proj_dir),
+                "audio_filename": tl["audio_filename"],
+                "t0": t0,
+                "t1": t1,
+                "scenes": shifted_scenes,
+                "narration": chunk_narr,
+            }
+        )
+
+    print(f"[L4 FAN-OUT] Rendering {len(scenes)} scenes across {len(chunk_jobs)} parallel L4 GPU workers...", flush=True)
+    chunk_results = sorted(list(render_chunk_l4.map(chunk_jobs)), key=lambda r: r["chunk_idx"])
+
+    projects_volume.reload()
+    concat_txt = proj_dir / "chunks" / "concat_chunks.txt"
+    with open(concat_txt, "w", encoding="utf-8") as f:
+        for cr in chunk_results:
+            f.write(f"file '{Path(cr['path']).name}'\n")
+
     out_mp4 = proj_dir / "final_video.mp4"
-
-    cfg = VideoRenderSettings(
-        aspect_ratio=AspectRatio.LANDSCAPE_16_9,
-        fps=30,
-        motion_preset=MotionPreset.SUBTLE_ALTERNATING,
-        video_overlay=VideoOverlay.SUBTLE_VIGNETTE,
-        transition_style=TransitionStyle.RANDOM,
-    )
-
-    def _on_prog(pct, msg):
-        print(f"[T4 RENDER {pct:5.1f}%] {msg}", flush=True)
-
-    VideoRenderer.render_video_sync(
-        scenes=scenes,
-        audio_path=str(audio_path),
-        output_video_path=str(out_mp4),
-        settings=cfg,
-        narration=narration,
-        progress_callback=_on_prog,
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-f", "concat", "-safe", "0", "-i", str(concat_txt),
+            "-c", "copy", "-movflags", "+faststart",
+            str(out_mp4),
+        ],
+        check=True,
     )
     projects_volume.commit()
 
@@ -452,19 +557,18 @@ def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip")
         "video_url": video_url,
         "size_mb": round(out_mp4.stat().st_size / (1024 * 1024), 2),
         "images_bound": img_cursor,
+        "l4_workers_used": len(chunk_jobs),
     }
 
 
 @app.function(
-    gpu="T4",
-    cpu=2.0,
+    gpu="L4",
+    cpu=4.0,
     memory=4096,
     timeout=120,
 )
 def smoke_test_gpu() -> Dict[str, Any]:
-    """Quick smoke check on the T4 GPU container."""
-    import subprocess
-
+    """Quick smoke check on the L4 GPU container."""
     smi = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"], capture_output=True, text=True, check=False)
     enc = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, check=False)
     return {
