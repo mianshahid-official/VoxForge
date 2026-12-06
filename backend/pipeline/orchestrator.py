@@ -79,7 +79,8 @@ class PipelineOrchestrator:
             user_visual_ideas=user_visual_ideas,
             style_preset=style_preset,
             config=config,
-            engine=engine
+            engine=engine,
+            animation_ratio=float(getattr(config, "animation_ratio", 0.0) or 0.0) if config else 0.0,
         )
 
     @classmethod
@@ -94,7 +95,9 @@ class PipelineOrchestrator:
         batch_size: int = 8,
         engine: Optional[BaseInferenceEngine] = None,
         progress_callback: Optional[Callable[[float, str], None]] = None,
-        force_regenerate: bool = False
+        force_regenerate: bool = False,
+        narration: Optional[NarrationData] = None,
+        maps_dir: Optional[Any] = None,
     ) -> List[VisualScene]:
         """Stage 3: Transform storyboard into concrete image prompts adhering strictly to visual style."""
         return Stage3PromptGeneration.execute(
@@ -107,7 +110,9 @@ class PipelineOrchestrator:
             batch_size=batch_size,
             engine=engine,
             progress_callback=progress_callback,
-            force_regenerate=force_regenerate
+            force_regenerate=force_regenerate,
+            narration=narration,
+            maps_dir=maps_dir,
         )
 
     @classmethod
@@ -260,9 +265,12 @@ class PipelineOrchestrator:
                 style_preset=style_preset,
                 visual_style_id=request.visual_style_id,
                 custom_style=request.custom_style,
+                aspect_ratio=getattr(request, "aspect_ratio", "16:9"),
                 batch_size=batch_sz,
                 engine=engine,
-                progress_callback=prompt_cb
+                progress_callback=prompt_cb,
+                narration=request.narration,
+                maps_dir=p_dir / "maps",
             )
 
             # Validation gate (with narration): fail loudly before rendering.
@@ -289,11 +297,16 @@ class PipelineOrchestrator:
                     audio_file = p_dir / "narration.wav"
                 out_mp4 = p_dir / "final_video.mp4"
 
+                from app.models.video_settings import VideoRenderSettings
+                render_settings = VideoRenderSettings(
+                    aspect_ratio=getattr(request, "aspect_ratio", "16:9"),
+                )
                 cls.run_stage4(
                     scenes=final_scenes,
                     audio_path=str(audio_file),
                     output_video_path=str(out_mp4),
                     images_dir=str(p_dir / "images") if (p_dir / "images").exists() else None,
+                    settings=render_settings,
                     narration=request.narration
                 )
 

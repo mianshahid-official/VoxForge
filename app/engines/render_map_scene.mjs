@@ -10,7 +10,7 @@
 import http from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, rm } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -61,8 +61,14 @@ function startGeomapServer() {
 }
 
 function runFFmpeg(args) {
-  const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', ...args], { stdio: 'inherit' });
-  if (r.status !== 0) throw new Error(`ffmpeg failed: ${args.join(' ')}`);
+  return new Promise((resolvePromise, reject) => {
+    const proc = spawn('ffmpeg', ['-loglevel', 'error', '-y', ...args], { stdio: 'inherit' });
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code !== 0) reject(new Error(`ffmpeg failed (exit ${code}): ${args.join(' ')}`));
+      else resolvePromise();
+    });
+  });
 }
 
 async function renderWithMapcast(spec, rawOut) {
@@ -189,7 +195,7 @@ async function renderWithGeomap(spec, rawOut, sharedBrowser, sharedPort) {
 
       const fx = newLayer('effect', null, { start: 0, name: 'Old Film' });
       fx.duration = dur;
-      fx.style = { ...fx.style, look: 'oldfilm', amount: 0.72 };
+      fx.style = { ...fx.style, look: 'oldfilm', amount: 0.72, instant: true };
       s.layers.push(fx);
 
       p.scenes = [s];
@@ -206,7 +212,11 @@ async function renderWithGeomap(spec, rawOut, sharedBrowser, sharedPort) {
     await page.click('#next-step');
     await page.waitForSelector('#render-modal[open]', { timeout: 15000 });
 
+    const exportDeadline = Date.now() + 240_000;
     while (true) {
+      if (Date.now() > exportDeadline) {
+        throw new Error('Geomap export timed out after 240s');
+      }
       await page.waitForTimeout(3000);
       const ready = await page.evaluate(() => {
         const dl = document.querySelector('#render-download');
@@ -231,15 +241,20 @@ async function processJob(spec, outPath, sharedBrowser, sharedPort) {
   const dur = Math.max(1.5, Number(spec.duration) || 5.0);
 
   await mkdir(dirname(resolve(outPath)), { recursive: true });
-  const rawOut = join(tmpdir(), `sb-map-${process.pid}-${Date.now()}.mp4`);
+  const rawOut = join(tmpdir(), `sb-map-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp4`);
 
   if (spec.engine === 'geomap') {
-    await renderWithGeomap(spec, rawOut, sharedBrowser, sharedPort);
+    try {
+      await renderWithGeomap(spec, rawOut, sharedBrowser, sharedPort);
+    } catch (err) {
+      console.warn(`[render_map_scene] Geomap render failed (${err?.message || err}); falling back to mapcast.`);
+      await renderWithMapcast(spec, rawOut);
+    }
   } else {
     await renderWithMapcast(spec, rawOut);
   }
 
-  runFFmpeg([
+  await runFFmpeg([
     '-i', rawOut,
     '-vf', `scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p,setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=${dur.toFixed(3)},trim=duration=${dur.toFixed(3)},setpts=PTS-STARTPTS,eq=saturation=0.84:contrast=1.04,colorbalance=rs=0.04:gs=0.01:bs=-0.04,vignette=PI/6`,
     '-c:v', 'libx264',
@@ -283,10 +298,18 @@ async function main() {
       });
     }
 
-    for (const job of jobs) {
-      await processJob(job.spec, job.output, browser, srv?.port);
-      console.log(JSON.stringify({ scene_id: job.scene_id, status: 'ok', path: resolve(job.output) }));
-    }
+    const concurrency = Math.max(1, Math.min(jobs.length, Number(process.env.MAP_RENDER_CONCURRENCY || 3)));
+    let nextIdx = 0;
+    const worker = async () => {
+      while (true) {
+        const idx = nextIdx++;
+        if (idx >= jobs.length) return;
+        const job = jobs[idx];
+        await processJob(job.spec, job.output, browser, srv?.port);
+        console.log(JSON.stringify({ scene_id: job.scene_id, status: 'ok', path: resolve(job.output) }));
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
   } finally {
     if (browser) await browser.close();
     if (srv?.server) srv.server.close();

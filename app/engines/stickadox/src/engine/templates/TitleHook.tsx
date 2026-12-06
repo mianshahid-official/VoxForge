@@ -9,9 +9,10 @@ import type { SceneSpec } from '../types';
 interface TemplateProps {
   scene: SceneSpec;
   localT: number;
+  hideBackground?: boolean;
 }
 
-export const TitleHook: React.FC<TemplateProps> = ({ scene, localT }) => {
+export const TitleHook: React.FC<TemplateProps> = ({ scene, localT, hideBackground = false }) => {
   const cam = evalTargetTracks(scene.tracks, 'camera', localT, { scale: 1.0 });
   const duration = Math.max(0.1, scene.end - scene.start);
   const autoScale = scene.tracks?.some((t) => t.targetId === 'camera' && t.prop === 'scale')
@@ -32,7 +33,7 @@ export const TitleHook: React.FC<TemplateProps> = ({ scene, localT }) => {
           transformOrigin: 'center center',
         }}
       >
-        <EnvironmentLayer environment={scene.environment} localT={localT} />
+        {!hideBackground && <EnvironmentLayer environment={scene.environment} localT={localT} />}
 
         {/* Atmospheric focal element for planet / space hooks */}
         {scene.environment === 'space_stars' && (
@@ -70,13 +71,13 @@ export const TitleHook: React.FC<TemplateProps> = ({ scene, localT }) => {
             style={{ position: 'absolute', inset: 0 }}
           >
             {scene.characters.map((ch) => (
-              <StickCharacter key={ch.id} placement={ch} localT={localT} />
+              <StickCharacter key={ch.id} placement={ch} localT={localT} wordTimings={scene.wordTimings} />
             ))}
           </svg>
         )}
       </div>
 
-      <ParticlesLayer mode={scene.particleMode} localT={localT} />
+      {!hideBackground && <ParticlesLayer mode={scene.particleMode} localT={localT} />}
 
       {scene.calloutText && (
         <div

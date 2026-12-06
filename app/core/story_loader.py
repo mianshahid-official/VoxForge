@@ -18,8 +18,8 @@ class StoryLoader:
             raise ValueError(f"Unsupported file format '{path.suffix}'. Please select a .txt or .md file.")
 
         raw_content = ""
-        # Try UTF-8, then UTF-8 with BOM, then Latin-1
-        for encoding in ["utf-8", "utf-8-sig", "latin-1", "cp1252"]:
+        # Try UTF-8 with BOM first, then UTF-8, Windows-1252, and Latin-1
+        for encoding in ["utf-8-sig", "utf-8", "cp1252", "latin-1"]:
             try:
                 with open(path, "r", encoding=encoding) as f:
                     raw_content = f.read()

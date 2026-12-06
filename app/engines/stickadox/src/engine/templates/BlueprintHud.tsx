@@ -8,17 +8,24 @@ import type { HudWidgetType, SceneSpec } from '../types';
 interface TemplateProps {
   scene: SceneSpec;
   localT: number;
+  hideBackground?: boolean;
 }
 
-export const BlueprintHud: React.FC<TemplateProps> = ({ scene, localT }) => {
+export const BlueprintHud: React.FC<TemplateProps> = ({ scene, localT, hideBackground = false }) => {
   const cfg = scene.hudConfig ?? {};
-  const widgetType = (cfg.type as HudWidgetType) ?? 'StatBar';
+  const widgetType = ((cfg.type ?? cfg.widget) as HudWidgetType) ?? 'StatBar';
   const duration = Math.max(0.2, scene.end - scene.start);
   const progress = clamp(localT / (duration * 0.75), 0, 1);
   const eased = applyEase(progress, 'easeOut');
 
-  const header = (cfg.header as string) ?? (cfg.label as string) ?? '';
+  const header = (cfg.header as string) ?? (cfg.title as string) ?? (cfg.label as string) ?? '';
   const subHeader = (cfg.subHeader as string) ?? '';
+  const isArchival = Boolean(scene.archiveGrade);
+  const inkPrimary = isArchival ? '#23170D' : COLORS.hudGold;
+  const inkAccent = isArchival ? '#8C2D19' : COLORS.hudCyan;
+  const inkText = isArchival ? '#23170D' : '#FFFFFF';
+  const trackFill = isArchival ? 'rgba(60, 43, 28, 0.15)' : 'rgba(16, 28, 56, 0.85)';
+  const trackStroke = isArchival ? '#6B5035' : 'rgba(108, 229, 255, 0.4)';
 
   const renderWidget = () => {
     switch (widgetType) {
@@ -26,20 +33,21 @@ export const BlueprintHud: React.FC<TemplateProps> = ({ scene, localT }) => {
         const fromPct = typeof cfg.fromPct === 'number' ? cfg.fromPct : 0;
         const toPct = typeof cfg.toPct === 'number' ? cfg.toPct : 100;
         const pct = fromPct + (toPct - fromPct) * eased;
-        const barColor = (cfg.barColor as string) ?? COLORS.hudCyan;
+        const barColor = (cfg.barColor as string) ?? inkAccent;
         const readout = (cfg.readout as string) ?? `${Math.round(pct)}%`;
+        const labelTxt = (cfg.label as string) ?? 'STATUS';
         return (
           <g transform="translate(140, 820)">
             <text
               x={0}
               y={-36}
-              fill={COLORS.hudGold}
+              fill={inkPrimary}
               fontFamily={FONTS.display}
               fontWeight={900}
-              fontSize={44}
+              fontSize={labelTxt.length > 16 ? 32 : 42}
               letterSpacing={2}
             >
-              {(cfg.label as string) ?? 'STATUS'}
+              {labelTxt}
             </text>
             <text
               x={800}
@@ -48,7 +56,7 @@ export const BlueprintHud: React.FC<TemplateProps> = ({ scene, localT }) => {
               fill={barColor}
               fontFamily={FONTS.display}
               fontWeight={900}
-              fontSize={46}
+              fontSize={44}
             >
               {readout}
             </text>
@@ -58,8 +66,8 @@ export const BlueprintHud: React.FC<TemplateProps> = ({ scene, localT }) => {
               width={800}
               height={64}
               rx={12}
-              fill="rgba(16, 28, 56, 0.85)"
-              stroke="rgba(108, 229, 255, 0.4)"
+              fill={trackFill}
+              stroke={trackStroke}
               strokeWidth={3}
             />
             <rect
@@ -98,18 +106,18 @@ export const BlueprintHud: React.FC<TemplateProps> = ({ scene, localT }) => {
             <path
               d="M 220 1240 Q 540 720 860 640"
               fill="none"
-              stroke={COLORS.hudCyan}
+              stroke={inkAccent}
               strokeWidth={6}
               strokeDasharray="18 14"
               strokeDashoffset={dashOffset}
             />
             {/* Origin Node */}
-            <circle cx={220} cy={1240} r={24} fill={COLORS.hudGold} />
+            <circle cx={220} cy={1240} r={24} fill={inkPrimary} />
             <text
               x={220}
               y={1310}
               textAnchor="middle"
-              fill="#FFFFFF"
+              fill={inkText}
               fontFamily={FONTS.display}
               fontWeight={800}
               fontSize={34}
@@ -121,13 +129,13 @@ export const BlueprintHud: React.FC<TemplateProps> = ({ scene, localT }) => {
               cx={860}
               cy={640}
               r={28}
-              fill={crossedOut ? COLORS.hudRed : COLORS.hudCyan}
+              fill={crossedOut ? COLORS.hudRed : inkAccent}
             />
             <text
               x={860}
               y={580}
               textAnchor="middle"
-              fill={crossedOut ? COLORS.hudRed : '#FFFFFF'}
+              fill={crossedOut ? COLORS.hudRed : inkText}
               fontFamily={FONTS.display}
               fontWeight={800}
               fontSize={34}
@@ -402,7 +410,7 @@ export const BlueprintHud: React.FC<TemplateProps> = ({ scene, localT }) => {
 
   return (
     <div style={{ position: 'relative', width: STAGE.width, height: STAGE.height, overflow: 'hidden' }}>
-      <EnvironmentLayer environment="blueprint_grid" localT={localT} />
+      {!hideBackground && <EnvironmentLayer environment="blueprint_grid" localT={localT} />}
       {isRedPulse && (
         <div
           style={{
@@ -426,7 +434,7 @@ export const BlueprintHud: React.FC<TemplateProps> = ({ scene, localT }) => {
             x={540}
             y={250}
             textAnchor="middle"
-            fill={COLORS.hudGold}
+            fill={inkPrimary}
             fontFamily={FONTS.display}
             fontWeight={900}
             fontSize={52}
@@ -440,7 +448,7 @@ export const BlueprintHud: React.FC<TemplateProps> = ({ scene, localT }) => {
             x={540}
             y={320}
             textAnchor="middle"
-            fill={COLORS.hudCyan}
+            fill={inkAccent}
             fontFamily={FONTS.display}
             fontWeight={700}
             fontSize={34}
@@ -489,7 +497,7 @@ export const BlueprintHud: React.FC<TemplateProps> = ({ scene, localT }) => {
           </div>
         );
       })()}
-      <ParticlesLayer mode={scene.particleMode} localT={localT} />
+      {!hideBackground && <ParticlesLayer mode={scene.particleMode} localT={localT} />}
     </div>
   );
 };

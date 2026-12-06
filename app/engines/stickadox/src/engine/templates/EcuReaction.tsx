@@ -10,9 +10,19 @@ import type { CharacterPlacement, SceneSpec } from '../types';
 interface TemplateProps {
   scene: SceneSpec;
   localT: number;
+  hideBackground?: boolean;
 }
 
-const BustCharacter: React.FC<{ ch: CharacterPlacement; localT: number }> = ({ ch, localT }) => {
+const isWordSpeaking = (t: number, wordTimings?: Array<{ word: string; start: number; end: number }>): boolean => {
+  if (!wordTimings || wordTimings.length === 0) return true;
+  return wordTimings.some((w) => t >= w.start && t <= w.end);
+};
+
+const BustCharacter: React.FC<{
+  ch: CharacterPlacement;
+  localT: number;
+  wordTimings?: Array<{ word: string; start: number; end: number }>;
+}> = ({ ch, localT, wordTimings }) => {
   const style = PRESET_STYLES[ch.preset];
   const headX = 540;
   const headY = 1040;
@@ -35,7 +45,21 @@ const BustCharacter: React.FC<{ ch: CharacterPlacement; localT: number }> = ({ c
     const mX = headX + 8 * flip;
     const mY = headY + 86;
     if (ch.mouthMode === 'talk_cadence') {
-      const open = Math.floor(localT * 8) % 2 === 0;
+      const active = isWordSpeaking(localT, wordTimings);
+      if (!active) {
+        return (
+          <line
+            x1={mX - 34}
+            y1={mY}
+            x2={mX + 34}
+            y2={mY}
+            stroke="#FFFFFF"
+            strokeWidth={13}
+            strokeLinecap="round"
+          />
+        );
+      }
+      const open = Math.floor(localT * 10) % 2 === 0;
       return open ? (
         <circle cx={mX} cy={mY} r={22} fill="#FFFFFF" />
       ) : (
@@ -303,7 +327,7 @@ const BustCharacter: React.FC<{ ch: CharacterPlacement; localT: number }> = ({ c
   );
 };
 
-export const EcuReaction: React.FC<TemplateProps> = ({ scene, localT }) => {
+export const EcuReaction: React.FC<TemplateProps> = ({ scene, localT, hideBackground = false }) => {
   const duration = Math.max(0.1, scene.end - scene.start);
   const cam = evalTargetTracks(scene.tracks, 'camera', localT, { scale: 1.0 });
   const pushScale = scene.tracks?.some((t) => t.targetId === 'camera' && t.prop === 'scale')
@@ -320,7 +344,7 @@ export const EcuReaction: React.FC<TemplateProps> = ({ scene, localT }) => {
 
   return (
     <div style={{ position: 'relative', width: STAGE.width, height: STAGE.height, overflow: 'hidden' }}>
-      <EnvironmentLayer environment={scene.environment} localT={localT} blur />
+      {!hideBackground && <EnvironmentLayer environment={scene.environment} localT={localT} blur />}
 
       <div
         style={{
@@ -338,7 +362,7 @@ export const EcuReaction: React.FC<TemplateProps> = ({ scene, localT }) => {
         >
           <RippleRings ripplesAt={scene.ripplesAt} localT={localT} cx={540} cy={1040} />
           {(scene.characters ?? []).slice(0, 1).map((ch) => (
-            <BustCharacter key={ch.id} ch={ch} localT={localT} />
+            <BustCharacter key={ch.id} ch={ch} localT={localT} wordTimings={scene.wordTimings} />
           ))}
 
           {tc && localT >= (tc.triggerOffset ?? 0) && (
@@ -375,7 +399,7 @@ export const EcuReaction: React.FC<TemplateProps> = ({ scene, localT }) => {
         </svg>
       </div>
 
-      <ParticlesLayer mode={scene.particleMode} localT={localT} />
+      {!hideBackground && <ParticlesLayer mode={scene.particleMode} localT={localT} />}
 
       {scene.calloutText && (
         <div

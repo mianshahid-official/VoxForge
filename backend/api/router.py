@@ -235,9 +235,23 @@ def regenerate_scene(
             system_instructions=request.custom_style or ""
         )
 
+    from backend.pipeline.stage1_story_intelligence import StoryIntelligence
+    story_intel = None
+    if getattr(request, "continuity", None):
+        c = request.continuity
+        if isinstance(c, dict):
+            story_intel = StoryIntelligence(
+                story_summary=c.get("story_summary", request.story_summary or ""),
+                characters=c.get("characters", []),
+                environments=c.get("environments", []),
+                objects_and_props=c.get("objects_and_props", []),
+                visual_style_bible=c.get("visual_style_bible", {}),
+            )
+
     regenerated = Stage3PromptGenerator.regenerate_single_scene(
         engine=engine,
         scene=request.scene,
+        story_intelligence=story_intel,
         story_summary=request.story_summary or "",
         subject_preset=subject_preset,
         style_preset=style_preset,
@@ -251,5 +265,6 @@ def regenerate_scene(
         visual_subject=regenerated.visual_subject,
         prompt=regenerated.prompt,
         framing_suggestion=regenerated.framing_suggestion,
+        scene=regenerated,
         is_valid=True
     )

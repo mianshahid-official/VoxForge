@@ -5,6 +5,7 @@ Provides ultra-fast local LLM inference with multi-key rotation and audio transc
 import json
 import os
 import re
+import threading
 import time
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
@@ -101,25 +102,30 @@ class GroqMultiKeyManager:
 
         self._current_index = 0
         self._cooldowns: Dict[str, float] = {}
+        self._lock = threading.RLock()
 
     def set_keys(self, keys: List[str]):
         """Replaces the key pool with a new set of keys and resets cooldowns."""
-        self.keys = [k.strip() for k in keys if k and k.strip().startswith("gsk_")]
-        self._current_index = 0
-        self._cooldowns.clear()
+        with self._lock:
+            self.keys = [k.strip() for k in keys if k and k.strip().startswith("gsk_")]
+            self._current_index = 0
+            self._cooldowns.clear()
 
     def mark_key_cooldown(self, key: str, wait_seconds: float):
         """Marks a key in temporary cooldown according to Groq's real retry-after."""
-        self._cooldowns[key] = time.time() + max(1.0, wait_seconds)
+        with self._lock:
+            self._cooldowns[key] = time.time() + max(1.0, wait_seconds)
 
     def mark_key_invalid(self, key: str):
         """Marks key as invalid (auth error) for 24 hours."""
-        self._cooldowns[key] = time.time() + 86400.0
+        with self._lock:
+            self._cooldowns[key] = time.time() + 86400.0
 
     def get_current_key(self) -> str:
-        if not self.keys:
-            return ""
-        return self.keys[self._current_index % len(self.keys)]
+        with self._lock:
+            if not self.keys:
+                return ""
+            return self.keys[self._current_index % len(self.keys)]
 
     def get_available_key(self) -> Tuple[str, float]:
         """
@@ -129,34 +135,35 @@ class GroqMultiKeyManager:
         If all keys are in cooldown, returns the key that will become ready earliest,
         along with the remaining seconds to wait.
         """
-        if not self.keys:
-            return ("", 0.0)
+        with self._lock:
+            if not self.keys:
+                return ("", 0.0)
 
-        now = time.time()
-        num_keys = len(self.keys)
+            now = time.time()
+            num_keys = len(self.keys)
 
-        # 1. Search for any key that is not in cooldown
-        for i in range(num_keys):
-            idx = (self._current_index + i) % num_keys
-            candidate = self.keys[idx]
-            ready_at = self._cooldowns.get(candidate, 0.0)
-            if now >= ready_at:
-                self._current_index = idx
-                return (candidate, 0.0)
+            # 1. Search for any key that is not in cooldown
+            for i in range(num_keys):
+                idx = (self._current_index + i) % num_keys
+                candidate = self.keys[idx]
+                ready_at = self._cooldowns.get(candidate, 0.0)
+                if now >= ready_at:
+                    self._current_index = idx
+                    return (candidate, 0.0)
 
-        # 2. All keys in cooldown. Find the one with earliest ready_at
-        best_idx = self._current_index
-        min_ready = float("inf")
-        for i, candidate in enumerate(self.keys):
-            ready_at = self._cooldowns.get(candidate, 0.0)
-            if ready_at < min_ready:
-                min_ready = ready_at
-                best_idx = i
+            # 2. All keys in cooldown. Find the one with earliest ready_at
+            best_idx = self._current_index
+            min_ready = float("inf")
+            for i, candidate in enumerate(self.keys):
+                ready_at = self._cooldowns.get(candidate, 0.0)
+                if ready_at < min_ready:
+                    min_ready = ready_at
+                    best_idx = i
 
-        self._current_index = best_idx
-        best_key = self.keys[best_idx]
-        wait_needed = max(0.1, min_ready - now)
-        return (best_key, wait_needed)
+            self._current_index = best_idx
+            best_key = self.keys[best_idx]
+            wait_needed = max(0.1, min_ready - now)
+            return (best_key, wait_needed)
 
     def _auto_load_keys(self):
         # 1. Check environment variables
@@ -202,13 +209,15 @@ class GroqMultiKeyManager:
 
     def rotate_key(self) -> str:
         """Rotates to the next available API key in the pool."""
-        if not self.keys:
-            return ""
-        self._current_index = (self._current_index + 1) % len(self.keys)
-        return self.get_current_key()
+        with self._lock:
+            if not self.keys:
+                return ""
+            self._current_index = (self._current_index + 1) % len(self.keys)
+            return self.get_current_key()
 
     def total_keys(self) -> int:
-        return len(self.keys)
+        with self._lock:
+            return len(self.keys)
 
 
 class GroqEngine(BaseInferenceEngine):
@@ -244,12 +253,14 @@ class GroqEngine(BaseInferenceEngine):
         self._effective_cap = self.BASELINE_MAX_TOKENS
         self._effective_cap_until = 0.0
         self._last_request_time = 0.0
+        self._lock = threading.Lock()
 
     def current_effective_max_tokens(self, baseline: int = 950) -> int:
         """Current output-token cap: the reduced cap while a 429 recovery window is active, else the baseline."""
-        if time.time() < self._effective_cap_until:
-            return self._effective_cap
-        return baseline
+        with self._lock:
+            if time.time() < self._effective_cap_until:
+                return self._effective_cap
+            return baseline
 
     @property
     def api_keys(self) -> List[str]:
@@ -330,9 +341,13 @@ class GroqEngine(BaseInferenceEngine):
             # 2-second pacing between requests. 429/cooldown waits above satisfy
             # the gap, so this only sleeps when the last request was recent.
             # Pacing sleeps do NOT count toward max_wait_budget.
-            gap = time.monotonic() - self._last_request_time
-            if gap < self.REQUEST_PACING_SECONDS:
-                time.sleep(self.REQUEST_PACING_SECONDS - gap)
+            with self._lock:
+                gap = time.monotonic() - self._last_request_time
+                sleep_for = (self.REQUEST_PACING_SECONDS - gap) if gap < self.REQUEST_PACING_SECONDS else 0.0
+            if sleep_for > 0.0:
+                time.sleep(sleep_for)
+            with self._lock:
+                self._last_request_time = time.monotonic()
 
             headers = {
                 "Authorization": f"Bearer {key}",
@@ -362,7 +377,8 @@ class GroqEngine(BaseInferenceEngine):
             req_start = time.perf_counter()
             try:
                 with httpx.Client(timeout=self.timeout) as client:
-                    self._last_request_time = time.monotonic()
+                    with self._lock:
+                        self._last_request_time = time.monotonic()
                     resp = client.post(
                         f"{self.API_BASE}/chat/completions",
                         headers=headers,
@@ -377,7 +393,8 @@ class GroqEngine(BaseInferenceEngine):
                         msg = choices[0].get("message", {}) if choices else {}
                         content = msg.get("content") or msg.get("reasoning_content") or ""
                         out_tok_est = len(content.split())
-                        self.request_logs.append({
+                        with self._lock:
+                            self.request_logs.append({
                             "stage_name": stage,
                             "request_id": request_id,
                             "selected_key_identifier": key_id,
@@ -400,11 +417,14 @@ class GroqEngine(BaseInferenceEngine):
                         # Effective-cap memory: a 429 lowers the output cap (Groq directive
                         # "reduce max_tokens to N", else 800) for 60s; enforced on every call.
                         reduced = parse_groq_reduced_max_tokens(resp.text)
-                        self._effective_cap = reduced if reduced is not None else self.REDUCED_MAX_TOKENS
-                        self._effective_cap_until = time.time() + self.EFFECTIVE_CAP_RECOVERY_SECONDS
-                        print(f"[GroqEngine] Reduced max_tokens to {self._effective_cap} per Groq OTPM directive (recovery in 60s).")
+                        with self._lock:
+                            self._effective_cap = reduced if reduced is not None else self.REDUCED_MAX_TOKENS
+                            self._effective_cap_until = time.time() + self.EFFECTIVE_CAP_RECOVERY_SECONDS
+                            cap_val = self._effective_cap
+                        print(f"[GroqEngine] Reduced max_tokens to {cap_val} per Groq OTPM directive (recovery in 60s).")
                         last_error = f"HTTP 429: {resp.text}"
-                        self.request_logs.append({
+                        with self._lock:
+                            self.request_logs.append({
                             "stage_name": stage,
                             "request_id": request_id,
                             "selected_key_identifier": key_id,

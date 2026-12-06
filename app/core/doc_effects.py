@@ -148,8 +148,8 @@ def build_photo_pile_image(
         sx = (target_w - rot_shadow.width) // 2 + offset_x + 6
         sy = (target_h - rot_shadow.height) // 2 + offset_y + 10
 
-        canvas.alpha_composite(rot_shadow, (max(0, sx), max(0, sy)))
-        canvas.alpha_composite(rot_card, (max(0, cx), max(0, cy)))
+        canvas.paste(rot_shadow, (sx, sy), rot_shadow)
+        canvas.paste(rot_card, (cx, cy), rot_card)
 
     canvas.convert("RGB").save(out_path, "JPEG", quality=92)
     return out_path

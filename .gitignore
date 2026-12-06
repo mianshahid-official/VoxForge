@@ -88,4 +88,14 @@ node_modules/
 map_experiments/
 promptbeast_with_maps_backup_*.zip
 promptbeast_working_backup_*.zip
+*.zip
+
+# Media / rendered videos (never push video assets)
+*.mp4
+*.webm
+*.mov
+*.mkv
+*.avi
+app/engines/mapcast/docs/showcase.*
+share_for_review/
 

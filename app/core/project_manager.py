@@ -240,6 +240,8 @@ class ProjectManager:
                                 motion_video_path=item.get("motion_video_path"),
                                 stickadox_spec=item.get("stickadox_spec"),
                                 stickadox_video_path=item.get("stickadox_video_path"),
+                                overlay_specs=item.get("overlay_specs") or [],
+                                overlay_video_path=item.get("overlay_video_path"),
                                 is_manually_edited=item.get("is_manually_edited", False),
                                 is_approved=item.get("is_approved", False),
                                 generation_status=item.get("generation_status", "pending"),
@@ -274,14 +276,14 @@ class ProjectManager:
         if p_dir.exists():
             dirs_to_check.append(p_dir)
             for child in p_dir.iterdir():
-                if child.is_dir() and child.name not in ("temp", "audio_exports", "__pycache__"):
+                if child.is_dir() and child.name not in ("temp", "audio_exports", "__pycache__", "_cache", "maps_cache", "motion", "stickadox"):
                     dirs_to_check.append(child)
 
         # Also check default ./projects folder if workspace_dir differs
         default_p = Path("projects")
         if default_p.resolve() != p_dir.resolve() and default_p.exists():
             for child in default_p.iterdir():
-                if child.is_dir() and child.name not in ("temp", "audio_exports", "__pycache__"):
+                if child.is_dir() and child.name not in ("temp", "audio_exports", "__pycache__", "_cache", "maps_cache", "motion", "stickadox"):
                     dirs_to_check.append(child)
 
         # Also check recent projects list from Settings
@@ -294,7 +296,7 @@ class ProjectManager:
 
         for folder in dirs_to_check:
             res_path = str(folder.resolve())
-            if res_path in seen_paths or folder.name in ("temp", "audio_exports", "__pycache__"):
+            if res_path in seen_paths or folder.name in ("temp", "audio_exports", "__pycache__", "_cache", "maps_cache", "motion", "stickadox"):
                 continue
             seen_paths.add(res_path)
 

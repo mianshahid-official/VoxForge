@@ -56,7 +56,8 @@ def test_motion_spec_builders():
     assert spec_stat["kind"] == "stat_timeline"
     assert spec_stat["start_year"] == 1972
     assert spec_stat["end_year"] == 1983
-    assert spec_stat["target_value"] == 2
+    assert spec_stat["start_value"] == 2
+    assert spec_stat["target_value"] == 28
 
 
 def test_doc_effects_helpers(tmp_path):
@@ -111,8 +112,11 @@ def test_end_to_end_motion_engine_and_video_renderer(tmp_path):
         VisualScene(scene_id="003", start=3.5, end=5.0, duration=1.5, visual_subject="Item 2", narration_excerpt="Then shoes.", image_path=img2),
         VisualScene(scene_id="004", start=5.0, end=6.5, duration=1.5, visual_subject="Item 3", narration_excerpt="And radios.", image_path=img3),
         VisualScene(scene_id="005", start=6.5, end=9.5, duration=3.0, visual_subject="Two nations traded places", narration_excerpt="The two neighbors traded places.", image_path=img4),
-        VisualScene(scene_id="006", start=9.5, end=12.5, duration=3.0, visual_subject="Economic Crisis", narration_excerpt="A massive crisis hit in 1983.", image_path=img1),
+        VisualScene(scene_id="006", start=9.5, end=12.5, duration=3.0, visual_subject="Economic Crisis", narration_excerpt="A massive crisis hit in 1983.", image_path=img1, overlay_specs=[{"engine": "motion", "kind": "stat_timeline", "headline": "CRISIS JUMP", "start_value": 2, "target_value": 28, "suffix": "%"}]),
     ]
+    ovl_rendered = MotionGraphicsEngine.render_overlay_scenes(scenes, tmp_path / "overlays", width=640, height=360, fps=24)
+    assert ovl_rendered == 1
+    assert scenes[-1].overlay_video_path and Path(scenes[-1].overlay_video_path).exists()
 
     # Synthesize 12.5s silent wav voiceover
     vo_wav = build_foley_wav([], 12.5, tmp_path / "voice.wav")

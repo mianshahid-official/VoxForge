@@ -8,13 +8,14 @@ import type { SceneSpec } from '../types';
 interface TemplateProps {
   scene: SceneSpec;
   localT: number;
+  hideBackground?: boolean;
 }
 
-export const OutroCard: React.FC<TemplateProps> = ({ scene, localT }) => {
+export const OutroCard: React.FC<TemplateProps> = ({ scene, localT, hideBackground = false }) => {
   return (
     <div style={{ position: 'relative', width: STAGE.width, height: STAGE.height, overflow: 'hidden' }}>
-      <EnvironmentLayer environment={scene.environment || 'space_stars'} localT={localT} />
-      <ParticlesLayer mode={scene.particleMode || 'stars'} localT={localT} />
+      {!hideBackground && <EnvironmentLayer environment={scene.environment || 'space_stars'} localT={localT} />}
+      {!hideBackground && <ParticlesLayer mode={scene.particleMode || 'stars'} localT={localT} />}
 
       {/* Serif Outro Question at y = 320px */}
       <div

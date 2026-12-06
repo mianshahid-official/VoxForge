@@ -528,5 +528,94 @@ class TestNavigationAndImagesPanel(unittest.TestCase):
         self.assertTrue(keys.index("studio") < keys.index("images") < keys.index("deliverables"))
 
 
+class TestPipelineAndValidatorRegressions(unittest.TestCase):
+    def test_stage1_accepts_narration_transcript_without_text_attr(self):
+        from backend.pipeline.stage1_story_intelligence import Stage1StoryIntelligence
+        nar = NarrationData(transcript="In 1962 a quiet town built a steel mill.", duration_seconds=6.0)
+        intel = Stage1StoryIntelligence.execute(narration=nar, engine=MockInferenceEngine())
+        self.assertIsNotNone(intel)
+
+    def test_validator_skips_animation_scenes_and_allows_220_word_prompts(self):
+        from app.core.validation import TimelineValidator
+        sc_map = make_scene("001", 0.0, 4.0, prompt="[MAP ANIMATION - MAPCAST] Border")
+        sc_map.visual_modality = "tactical_map"
+        sc_img = make_scene("002", 4.0, 8.0, prompt=" ".join(["archival"] * 200))
+        val_res = TimelineValidator.validate_project([sc_map, sc_img])
+        rules = {(iss.scene_id, iss.rule) for iss in val_res.issues}
+        self.assertNotIn(("001", "SHORT_PROMPT"), rules)
+        self.assertNotIn(("002", "EXCESSIVE_VERBOSITY"), rules)
+
+    def test_stage4_accepts_rendered_video_path_for_stickadox_and_motion(self):
+        import tempfile
+        from backend.pipeline.stage4_rendering import Stage4RenderingManager
+        with tempfile.TemporaryDirectory() as td:
+            aud = Path(td) / "aud.wav"
+            stk = Path(td) / "stk.mp4"
+            aud.write_bytes(b"RIFF0000WAVE")
+            stk.write_bytes(b"mp4")
+            sc = make_scene("001", 0.0, 3.0)
+            sc.visual_modality = "stickadox_scene"
+            sc.stickadox_video_path = str(stk)
+            res = Stage4RenderingManager.validate_assets_for_rendering([sc], str(aud), allow_placeholders=False)
+            self.assertTrue(res["is_valid"])
+            self.assertEqual(res["missing_count"], 0)
+
+    def test_timeline_split_and_merge_preserve_modalities_and_overlays(self):
+        from app.core.timeline_engine import TimelineEngine
+        sc1 = make_scene("001", 0.0, 6.0, prompt="Map battle")
+        sc1.visual_modality = "tactical_map"
+        sc1.map_spec = {"engine": "geomap"}
+        sc1.map_video_path = "/tmp/m1.mp4"
+        sc1.overlay_specs = [{"engine": "motion", "kind": "stat_timeline"}]
+        sc1.overlay_video_path = "/tmp/o1.webm"
+        sc1.is_approved = True
+
+        split_res = TimelineEngine.split_scene([sc1], "001", 3.0)
+        self.assertEqual(len(split_res), 2)
+        self.assertEqual(split_res[0].visual_modality, "tactical_map")
+        self.assertEqual(split_res[1].visual_modality, "tactical_map")
+        self.assertEqual(split_res[0].overlay_specs, [{"engine": "motion", "kind": "stat_timeline"}])
+        self.assertEqual(split_res[1].overlay_video_path, "/tmp/o1.webm")
+
+        merged_res = TimelineEngine.merge_scenes(split_res, "001", "002")
+        self.assertEqual(len(merged_res), 1)
+        self.assertEqual(merged_res[0].visual_modality, "tactical_map")
+        self.assertEqual(merged_res[0].map_video_path, "/tmp/m1.mp4")
+
+    def test_story_loader_utf8_bom_and_subtitle_engine_top_shift_and_escape(self):
+        import tempfile
+        from app.core.story_loader import StoryLoader
+        from app.core.subtitle_engine import SubtitleEngine
+        from app.models.timeline import WordTimestamp
+        from app.models.video_config import SubtitleConfig, SubtitlePreset
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "bom_story.txt"
+            p.write_bytes(b"\xef\xbb\xbfHello world from archive.")
+            text, _ = StoryLoader.load_from_file(str(p))
+            self.assertTrue(text.startswith("Hello world"))
+
+            sc_banner = make_scene("001", 0.0, 4.0)
+            sc_banner.visual_modality = "tactical_map"
+            sc_banner.map_spec = {"engine": "geomap", "banner": {"tab": "1966", "title": "BORDER"}}
+            sc_still = make_scene("002", 4.0, 8.0)
+            nar = NarrationData(
+                transcript="Map line. Hello {world}",
+                duration_seconds=8.0,
+                words=[
+                    WordTimestamp(word="Map", start=0.5, end=1.0),
+                    WordTimestamp(word="Hello", start=4.2, end=4.8),
+                    WordTimestamp(word="{world}", start=4.9, end=5.5),
+                ],
+            )
+            ass_path = Path(td) / "out.ass"
+            cfg = SubtitleConfig(preset=SubtitlePreset.HORMOZI_KARAOKE, is_karaoke=True)
+            SubtitleEngine.generate_ass_subtitles(nar, str(ass_path), config=cfg, scenes=[sc_banner, sc_still])
+            ass_txt = ass_path.read_text(encoding="utf-8")
+            self.assertNotIn("\\fscx150", ass_txt)
+            self.assertNotIn("MAP", ass_txt)
+            self.assertIn("\\{WORLD\\}", ass_txt)
+
+
 if __name__ == "__main__":
     unittest.main()

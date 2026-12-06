@@ -288,7 +288,7 @@ class StyleThumbnailMatrix(QWidget):
             sid = "century_old_photograph"
         elif sid in ("stick_figure", "stickman", "red_blue_stickman_3d", "3d_red_blue_stickman", "red_and_blue", "red_blue"):
             sid = "3d_red_blue_stickman"
-        else:
+        elif not sid:
             sid = "zombie_survival"
 
         self._selected_id = sid

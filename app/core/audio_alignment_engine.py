@@ -117,7 +117,7 @@ class AudioAlignmentEngine:
             audio_str,
             word_timestamps=True,
             initial_prompt=prompt if prompt else None,
-            language="en"
+            language=None
         )
 
         raw_words: List[Dict[str, Any]] = []
@@ -256,10 +256,15 @@ class AudioAlignmentEngine:
         for j in range(N + 1):
             dp[0][j] = -1.0 * j
 
+        s_norms = [normalize_token(t) for t in script_tokens]
+        a_norms = [normalize_token(w["word"]) for w in acoustic_words]
+
         for i in range(1, M + 1):
-            s_norm = normalize_token(script_tokens[i - 1])
+            s_norm = s_norms[i - 1]
+            dp_i = dp[i]
+            dp_prev = dp[i - 1]
             for j in range(1, N + 1):
-                a_norm = normalize_token(acoustic_words[j - 1]["word"])
+                a_norm = a_norms[j - 1]
                 if s_norm == a_norm:
                     score = 2.0
                 elif s_norm and a_norm and (s_norm in a_norm or a_norm in s_norm):
@@ -267,10 +272,10 @@ class AudioAlignmentEngine:
                 else:
                     score = -1.5
 
-                dp[i][j] = max(
-                    dp[i - 1][j - 1] + score,
-                    dp[i - 1][j] - 1.0,
-                    dp[i][j - 1] - 1.0
+                dp_i[j] = max(
+                    dp_prev[j - 1] + score,
+                    dp_prev[j] - 1.0,
+                    dp_i[j - 1] - 1.0
                 )
 
         # Backtrack optimal alignment path
@@ -280,8 +285,8 @@ class AudioAlignmentEngine:
 
         while i > 0 or j > 0:
             if i > 0 and j > 0:
-                s_norm = normalize_token(script_tokens[i - 1])
-                a_norm = normalize_token(acoustic_words[j - 1]["word"])
+                s_norm = s_norms[i - 1]
+                a_norm = a_norms[j - 1]
                 score = 2.0 if s_norm == a_norm else (1.0 if (s_norm and a_norm and (s_norm in a_norm or a_norm in s_norm)) else -1.5)
                 if abs(dp[i][j] - (dp[i - 1][j - 1] + score)) < 1e-4:
                     script_to_acoustic[i - 1].append(j - 1)
@@ -603,10 +608,20 @@ class AudioAlignmentEngine:
             total_script = len(script_tokens)
             total_words = len(words)
             if total_script > 0:
-                # Count normalized matches
+                # Ordered sequential match count (preserves word order rather than unordered set)
                 script_norm = [normalize_token(t) for t in script_tokens if normalize_token(t)]
-                words_norm = set(normalize_token(w.word) for w in words if normalize_token(w.word))
-                matched = sum(1 for sn in script_norm if sn in words_norm)
+                words_norm = [normalize_token(w.word) for w in words if normalize_token(w.word)]
+                matched = 0
+                w_idx = 0
+                w_len = len(words_norm)
+                for sn in script_norm:
+                    look = w_idx
+                    while look < w_len and look < w_idx + 12:
+                        if words_norm[look] == sn:
+                            matched += 1
+                            w_idx = look + 1
+                            break
+                        look += 1
                 coverage_ratio = round(matched / float(max(1, len(script_norm))), 3)
                 unaligned_words = max(0, len(script_norm) - matched)
 

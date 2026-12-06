@@ -8,10 +8,9 @@
  * Usage:
  *   node render_motion_scene.mjs --manifest <jobs.json>
  */
-import { mkdir, readFile, rm } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
 import { chromium } from './mapcast/node_modules/playwright/index.mjs';
 
 function esc(s) {
@@ -28,11 +27,15 @@ function buildDocumentHighlighterHtml(spec, w, h, dur) {
   const quote = esc(spec.quote || '');
   const sub = esc(spec.subtext || '');
   const accent = spec.accent || 'rgba(217, 119, 6, 0.36)';
+  const transparent = Boolean(spec.transparent);
+  const bgCss = transparent
+    ? 'background: transparent;'
+    : 'background: radial-gradient(circle at 50% 45%, #231c16 0%, #0d0a08 100%);';
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       width: ${w}px; height: ${h}px; overflow: hidden;
-      background: radial-gradient(circle at 50% 45%, #231c16 0%, #0d0a08 100%);
+      ${bgCss}
       display: flex; align-items: center; justify-content: center;
       font-family: Georgia, "Times New Roman", serif;
     }
@@ -76,6 +79,8 @@ function buildDocumentHighlighterHtml(spec, w, h, dur) {
     }
     .hl-mark {
       position: relative; display: inline;
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
       background: linear-gradient(90deg, ${accent} 0%, ${accent} 100%);
       background-repeat: no-repeat;
       background-size: 0% 90%;
@@ -98,7 +103,7 @@ function buildDocumentHighlighterHtml(spec, w, h, dur) {
       <div class="quote-wrap"><span class="hl-mark">"${quote}"</span></div>
       ${sub ? `<div class="sub">${sub}</div>` : ''}
     </div>
-    <div class="desk-vignette"></div>
+    ${transparent ? '' : '<div class="desk-vignette"></div>'}
   </body></html>`;
 }
 
@@ -108,11 +113,15 @@ function buildRedactedRevealHtml(spec, w, h, dur) {
   const stamp = esc(spec.stamp || 'DECLASSIFIED');
   const revealStart = Math.max(0.45, dur * 0.28).toFixed(2);
   const stampStart = Math.max(0.9, dur * 0.56).toFixed(2);
+  const transparent = Boolean(spec.transparent);
+  const bgCss = transparent
+    ? 'background: transparent;'
+    : 'background: radial-gradient(circle at 50% 45%, #1d1a18 0%, #090807 100%);';
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       width: ${w}px; height: ${h}px; overflow: hidden;
-      background: radial-gradient(circle at 50% 45%, #1d1a18 0%, #090807 100%);
+      ${bgCss}
       display: flex; align-items: center; justify-content: center;
       font-family: "Courier New", Courier, monospace;
     }
@@ -180,6 +189,7 @@ function buildRedactedRevealHtml(spec, w, h, dur) {
 function buildStatTimelineHtml(spec, w, h, dur) {
   const title = esc(spec.headline || 'ECONOMIC & HISTORICAL RECORD');
   const metricLabel = esc(spec.metric_label || 'KEY FIGURE');
+  const startVal = Number(spec.start_value) || 0;
   const targetVal = Number(spec.target_value) || 0;
   const prefix = esc(spec.prefix || '');
   const suffix = esc(spec.suffix || '');
@@ -203,17 +213,22 @@ function buildStatTimelineHtml(spec, w, h, dur) {
       <div class="tl-track"><div class="tl-fill"></div><div class="tl-dot"></div></div>
     </div>` : '';
 
+  const transparent = Boolean(spec.transparent);
+  const bodyBg = transparent
+    ? 'background: transparent; align-items: flex-end; justify-content: flex-end; padding: 36px;'
+    : 'background: radial-gradient(circle at 50% 40%, #211b15 0%, #0b0908 100%); align-items: center; justify-content: center;';
+  const boardW = transparent ? Math.round(w * 0.42) : Math.round(w * 0.78);
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       width: ${w}px; height: ${h}px; overflow: hidden;
-      background: radial-gradient(circle at 50% 40%, #211b15 0%, #0b0908 100%);
-      display: flex; align-items: center; justify-content: center;
+      ${bodyBg}
+      display: flex;
       font-family: Georgia, "Times New Roman", serif;
     }
     .board {
-      width: ${Math.round(w * 0.78)}px;
-      padding: ${Math.round(h * 0.06)}px ${Math.round(w * 0.05)}px;
+      width: ${boardW}px;
+      padding: ${Math.round(h * (transparent ? 0.035 : 0.06))}px ${Math.round(w * (transparent ? 0.03 : 0.05))}px;
       background: linear-gradient(145deg, #efe3c8 0%, #decba4 100%);
       border: 2px solid #967b54; color: #21160d;
       box-shadow: 0 28px 65px rgba(0,0,0,0.8);
@@ -253,45 +268,105 @@ function buildStatTimelineHtml(spec, w, h, dur) {
     <div class="board">
       <div class="top-tag">STATISTICAL & TIMELINE BRIEF</div>
       <div class="title">${title}</div>
-      ${targetVal > 0 ? `<div class="counter-box"><div class="counter-num" id="cnt">${prefix}0${suffix}</div><div class="counter-lbl">${metricLabel}</div></div>` : ''}
+      ${targetVal > 0 ? `<div class="counter-box"><div class="counter-num" id="cnt">${prefix}${startVal.toLocaleString('en-US')}${suffix}</div><div class="counter-lbl">${metricLabel}</div></div>` : ''}
       ${barsHtml}
       ${timelineHtml}
     </div>
     <script>
+      const startVal = ${startVal};
       const target = ${targetVal};
-      if (target > 0) {
+      const animSec = ${Math.min(2.0, dur * 0.55).toFixed(3)};
+      window.__seekCounter = function(sec) {
+        if (target <= 0) return;
         const el = document.getElementById('cnt');
-        const start = performance.now();
-        const animMs = ${Math.round(Math.min(2000, dur * 550))};
-        function step(now) {
-          const t = Math.min(1, (now - start) / animMs);
-          const eased = 1 - Math.pow(1 - t, 3);
-          const val = Math.round(target * eased).toLocaleString('en-US');
-          el.textContent = ${JSON.stringify(prefix)} + val + ${JSON.stringify(suffix)};
-          if (t < 1) requestAnimationFrame(step);
-        }
-        requestAnimationFrame(step);
-      }
+        if (!el) return;
+        const t = Math.max(0, Math.min(1, sec / Math.max(0.1, animSec)));
+        const eased = 1 - Math.pow(1 - t, 3);
+        const val = Math.round(startVal + (target - startVal) * eased).toLocaleString('en-US');
+        el.textContent = ${JSON.stringify(prefix)} + val + ${JSON.stringify(suffix)};
+      };
+      window.__seekCounter(0);
     </script>
   </body></html>`;
 }
 
-function runFFmpeg(args) {
-  const r = spawnSync('ffmpeg', ['-loglevel', 'error', '-y', ...args], { stdio: 'inherit' });
-  if (r.status !== 0) throw new Error(`ffmpeg failed: ${args.join(' ')}`);
+function encodePngPipe(outPath, fps, width, height, transparent, frameGenerator) {
+  return new Promise(async (resolvePromise, reject) => {
+    const vfParts = [
+      `scale=${width}:${height}:force_original_aspect_ratio=decrease`,
+      `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:${transparent ? '0x00000000' : 'black'}`,
+      transparent ? 'format=yuva420p' : 'format=yuv420p',
+      'setsar=1',
+    ];
+    const args = transparent
+      ? [
+          '-y', '-loglevel', 'error',
+          '-f', 'image2pipe',
+          '-vcodec', 'png',
+          '-framerate', String(fps),
+          '-i', '-',
+          '-vf', vfParts.join(','),
+          '-c:v', 'libvpx-vp9',
+          '-pix_fmt', 'yuva420p',
+          '-b:v', '2M',
+          resolve(outPath),
+        ]
+      : [
+          '-y', '-loglevel', 'error',
+          '-f', 'image2pipe',
+          '-vcodec', 'mjpeg',
+          '-framerate', String(fps),
+          '-i', '-',
+          '-vf', vfParts.join(','),
+          '-c:v', 'libx264',
+          '-crf', '19',
+          '-preset', 'veryfast',
+          '-pix_fmt', 'yuv420p',
+          '-movflags', '+faststart',
+          resolve(outPath),
+        ];
+
+    const ff = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] });
+    let errText = '';
+    ff.stderr.on('data', (d) => { errText += d.toString(); });
+    ff.stdin.on('error', (err) => {
+      if (err && err.code !== 'EPIPE') reject(err);
+    });
+    ff.on('error', reject);
+    ff.on('close', (code) => {
+      if (code === 0) resolvePromise();
+      else reject(new Error(`ffmpeg exited ${code}: ${errText}`));
+    });
+
+    try {
+      await frameGenerator((buf) => {
+        if (!ff.stdin.write(buf)) {
+          return new Promise((res) => ff.stdin.once('drain', res));
+        }
+        return Promise.resolve();
+      });
+      ff.stdin.end();
+    } catch (err) {
+      ff.kill();
+      reject(err);
+    }
+  });
 }
 
-async function renderJob(job, browser) {
+async function renderJob(job, page) {
   const spec = job.spec || {};
   const w = spec.width || 1280;
   const h = spec.height || 720;
   const fps = spec.fps || 24;
   const dur = Math.max(1.5, Number(spec.duration) || 4.0);
+  const transparent = Boolean(spec.transparent);
   const outPath = resolve(job.output);
   await mkdir(dirname(outPath), { recursive: true });
 
   let html = '';
-  if (spec.kind === 'redacted_reveal') {
+  if (spec.kind === 'custom_html' && typeof spec.html === 'string' && spec.html.trim()) {
+    html = spec.html;
+  } else if (spec.kind === 'redacted_reveal') {
     html = buildRedactedRevealHtml(spec, w, h, dur);
   } else if (spec.kind === 'stat_timeline') {
     html = buildStatTimelineHtml(spec, w, h, dur);
@@ -299,32 +374,34 @@ async function renderJob(job, browser) {
     html = buildDocumentHighlighterHtml(spec, w, h, dur);
   }
 
-  const recDir = join(tmpdir(), `sb-motion-${process.pid}-${Date.now()}`);
-  await mkdir(recDir, { recursive: true });
-  const context = await browser.newContext({
-    viewport: { width: w, height: h },
-    recordVideo: { dir: recDir, size: { width: w, height: h } },
+  await page.setViewportSize({ width: w, height: h });
+  await page.setContent(html, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => {
+    document.getAnimations().forEach((a) => a.pause());
   });
-  let videoPath = null;
-  try {
-    const page = await context.newPage();
-    await page.setContent(html, { waitUntil: 'load' });
-    await page.waitForTimeout(Math.round(dur * 1000) + 250);
-    videoPath = await page.video()?.path();
-  } finally {
-    await context.close();
-  }
 
-  if (!videoPath) throw new Error('Playwright failed to record motion video');
-
-  runFFmpeg([
-    '-i', videoPath,
-    '-vf', `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p,setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=${dur.toFixed(3)},trim=duration=${dur.toFixed(3)},setpts=PTS-STARTPTS`,
-    '-c:v', 'libx264', '-crf', '19', '-preset', 'veryfast',
-    '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
-    outPath,
-  ]);
-  await rm(recDir, { recursive: true, force: true });
+  const totalFrames = Math.max(1, Math.round(dur * fps));
+  await encodePngPipe(outPath, fps, w, h, transparent, async (writeFrame) => {
+    for (let f = 0; f < totalFrames; f++) {
+      const t = f / fps;
+      await page.evaluate((sec) => {
+        document.getAnimations().forEach((a) => {
+          a.pause();
+          a.currentTime = sec * 1000;
+        });
+        if (typeof window.__seekCounter === 'function') {
+          window.__seekCounter(sec);
+        }
+        if (typeof window.__seek === 'function') {
+          window.__seek(sec);
+        }
+      }, t);
+      const buf = transparent
+        ? await page.screenshot({ type: 'png', omitBackground: true })
+        : await page.screenshot({ type: 'jpeg', quality: 92 });
+      await writeFrame(buf);
+    }
+  });
 }
 
 async function main() {
@@ -334,12 +411,29 @@ async function main() {
     process.exit(1);
   }
   const jobs = JSON.parse(await readFile(args[1], 'utf8'));
+  const maxWorkers = Math.max(1, Number(process.env.MOTION_RENDER_CONCURRENCY || 6));
+  const concurrency = Math.min(maxWorkers, Math.max(1, jobs.length));
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const job of jobs) {
-      await renderJob(job, browser);
-      console.log(JSON.stringify({ scene_id: job.scene_id, status: 'ok', path: resolve(job.output) }));
-    }
+    let cursor = 0;
+    const worker = async () => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      const page = await context.newPage();
+      await page.route(/^https?:\/\//i, (route) => route.abort());
+      page.on('pageerror', (err) => {
+        console.error(`[render_motion_scene] pageerror: ${err?.message || err}`);
+      });
+      try {
+        while (cursor < jobs.length) {
+          const job = jobs[cursor++];
+          await renderJob(job, page);
+          console.log(JSON.stringify({ scene_id: job.scene_id, status: 'ok', path: resolve(job.output) }));
+        }
+      } finally {
+        await context.close();
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
   } finally {
     await browser.close();
   }

@@ -6,7 +6,13 @@ interface StickCharacterProps {
   placement: CharacterPlacement;
   localT: number;
   backgroundOnly?: boolean;
+  wordTimings?: Array<{ word: string; start: number; end: number }>;
 }
+
+const isWordSpeaking = (t: number, wordTimings?: Array<{ word: string; start: number; end: number }>): boolean => {
+  if (!wordTimings || wordTimings.length === 0) return true;
+  return wordTimings.some((w) => t >= w.start && t <= w.end);
+};
 
 export interface PresetStyle {
   primary: string;
@@ -311,9 +317,10 @@ export const StickCharacter: React.FC<StickCharacterProps> = ({
   placement,
   localT,
   backgroundOnly = false,
+  wordTimings,
 }) => {
   const style = PRESET_STYLES[placement.preset];
-  const talking = placement.mouthMode === 'talk_cadence';
+  const talking = placement.mouthMode === 'talk_cadence' && isWordSpeaking(localT, wordTimings);
   const angles = getPoseAngles(placement.pose, localT, talking);
   const flipX = placement.facing === 'left' ? -1 : 1;
 
@@ -379,7 +386,20 @@ export const StickCharacter: React.FC<StickCharacterProps> = ({
     const mY = headCenter.y + 15;
     const mode = placement.mouthMode;
     if (mode === 'talk_cadence') {
-      const open = Math.floor(localT * 8) % 2 === 0;
+      if (!talking) {
+        return (
+          <line
+            x1={mouthX - 7}
+            y1={mY}
+            x2={mouthX + 7}
+            y2={mY}
+            stroke="#FFFFFF"
+            strokeWidth={3.2}
+            strokeLinecap="round"
+          />
+        );
+      }
+      const open = Math.floor(localT * 10) % 2 === 0;
       return open ? (
         <circle cx={mouthX} cy={mY} r={4.6} fill="#FFFFFF" />
       ) : (

@@ -9,9 +9,10 @@ import type { SceneSpec } from '../types';
 interface TemplateProps {
   scene: SceneSpec;
   localT: number;
+  hideBackground?: boolean;
 }
 
-export const WideEstablishing: React.FC<TemplateProps> = ({ scene, localT }) => {
+export const WideEstablishing: React.FC<TemplateProps> = ({ scene, localT, hideBackground = false }) => {
   const cam = evalTargetTracks(scene.tracks, 'camera', localT, { scale: 1.0, x: 0, y: 0 });
   const vehicle = (scene.hudConfig?.vehicle as string) ?? (scene.povConfig?.vehicle as string) ?? '';
 
@@ -25,7 +26,7 @@ export const WideEstablishing: React.FC<TemplateProps> = ({ scene, localT }) => 
           transformOrigin: 'center center',
         }}
       >
-        <EnvironmentLayer environment={scene.environment} localT={localT} />
+        {!hideBackground && <EnvironmentLayer environment={scene.environment} localT={localT} />}
 
         <svg
           width={STAGE.width}
@@ -141,13 +142,14 @@ export const WideEstablishing: React.FC<TemplateProps> = ({ scene, localT }) => 
                 }}
                 localT={localT}
                 backgroundOnly={tr.scale <= 0.55}
+                wordTimings={scene.wordTimings}
               />
             );
           })}
         </svg>
       </div>
 
-      <ParticlesLayer mode={scene.particleMode} localT={localT} />
+      {!hideBackground && <ParticlesLayer mode={scene.particleMode} localT={localT} />}
 
       {scene.calloutText && (
         <div

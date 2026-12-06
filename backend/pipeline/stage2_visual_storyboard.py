@@ -39,6 +39,7 @@ class Stage2VisualStoryboard:
         max_duration: float = 6.0,
         progress_callback: Optional[Callable[[int, int, str], None]] = None,
         cancel_check: Optional[Callable[[], bool]] = None,
+        animation_ratio: float = 0.0,
     ) -> List[VisualScene]:
         """
         Builds the complete structured visual storyboard.
@@ -85,10 +86,81 @@ class Stage2VisualStoryboard:
                 engine=engine,
                 progress_callback=progress_callback,
                 cancel_check=cancel_check,
+                animation_ratio=animation_ratio,
             )
 
         # Enhance scenes with bible references, characters, environments, and visual descriptions
         cls._enrich_scenes_with_intelligence(scenes, story_intelligence)
+
+        # Enforce max 2 consecutive tactical_map or stickadox_scene beats
+        consec_map = 0
+        consec_stk = 0
+        for sc in scenes:
+            m = getattr(sc, "visual_modality", "cinematic_scene")
+            if m == "tactical_map":
+                consec_map += 1
+                consec_stk = 0
+                if consec_map > 2:
+                    sc.visual_modality = "cinematic_scene"
+                    sc.map_spec = None
+                    consec_map = 0
+            elif m == "stickadox_scene":
+                consec_stk += 1
+                consec_map = 0
+                if consec_stk > 2:
+                    sc.visual_modality = "cinematic_scene"
+                    sc.stickadox_spec = None
+                    consec_stk = 0
+            else:
+                consec_map = 0
+                consec_stk = 0
+
+        # Opening Hook Guarantee: ensure at least 1 scene in the first 3 beats (~10-15s)
+        # is an animated hook (stickadox_scene or tactical_map) so viewers stay hooked.
+        if len(scenes) >= 3 and not any(
+            getattr(s, "visual_modality", "cinematic_scene") in ("tactical_map", "stickadox_scene")
+            for s in scenes[:3]
+        ):
+            scenes[1].visual_modality = "stickadox_scene"
+
+        # Optional target animation ratio (e.g. 0.50 for 50% still images / 50% all-type animations)
+        if animation_ratio and animation_ratio > 0.0 and scenes:
+            anim_mods = ("tactical_map", "stickadox_scene", "historical_document", "data_counter", "infographic_chart")
+            target_anim = max(1, min(len(scenes), int(round(len(scenes) * float(animation_ratio)))))
+            cur_anim = sum(1 for s in scenes if getattr(s, "visual_modality", "cinematic_scene") in anim_mods)
+            if cur_anim < target_anim:
+                need = target_anim - cur_anim
+                still_indices = [i for i, s in enumerate(scenes) if getattr(s, "visual_modality", "cinematic_scene") == "cinematic_scene"]
+                step = max(1.0, len(still_indices) / float(max(1, need)))
+                picked = []
+                pos = 0.0
+                while len(picked) < need and int(pos) < len(still_indices):
+                    picked.append(still_indices[int(pos)])
+                    pos += step
+                for idx_p in picked:
+                    sc = scenes[idx_p]
+                    txt = f"{sc.visual_subject} {sc.visual_description} {sc.narration_excerpt}".lower()
+                    if re.search(r"\b(italy|spain|argentina|brazil|america|atlantic|mediterranean|europe|port|voyage|route|border|map|ocean|region)\b", txt):
+                        sc.visual_modality = "tactical_map"
+                    elif re.search(r"(\$|%|\bmillion\b|\bthousand\b|\bbillion\b|\bpercent\b|\bdouble\b|\btriple\b)", txt):
+                        sc.visual_modality = "data_counter"
+                    elif re.search(r"\b(law|decree|treaty|passport|contract|newspaper|letter|charter|document|report)\b", txt):
+                        sc.visual_modality = "historical_document"
+                    else:
+                        sc.visual_modality = "stickadox_scene"
+            elif cur_anim > target_anim:
+                drop = cur_anim - target_anim
+                anim_indices = [i for i, s in enumerate(scenes) if getattr(s, "visual_modality", "cinematic_scene") in anim_mods and i > 2]
+                step = max(1.0, len(anim_indices) / float(max(1, drop)))
+                pos = 0.0
+                dropped = 0
+                while dropped < drop and int(pos) < len(anim_indices):
+                    sc = scenes[anim_indices[int(pos)]]
+                    sc.visual_modality = "cinematic_scene"
+                    sc.map_spec = None
+                    sc.stickadox_spec = None
+                    dropped += 1
+                    pos += step
 
         # Seamless timeline: heal natural sentence pauses (gaps <= 2.0s) between scenes
         for i in range(len(scenes) - 1):
@@ -322,6 +394,7 @@ class Stage2VisualStoryboard:
         engine: BaseInferenceEngine,
         context_window: int = 3,
         style_id: str = "",
+        animation_ratio: float = 0.0,
     ) -> Dict[str, Dict[str, Any]]:
         """Requests concrete visual descriptions for one batch with ±context_window lines."""
         first_idx = index_of[batch[0].scene_id]
@@ -338,7 +411,9 @@ class Stage2VisualStoryboard:
             "design a concrete, distinct on-screen visual scene grounded in the Production Bibles. "
             "NEVER repeat or copy the narration text. Return ONLY a valid JSON array."
         )
-        user_prompt = f"""STORY & PRODUCTION BIBLE:
+        user_prompt = f"""Active Visual Style ID: {style_id or "default"}
+
+STORY & PRODUCTION BIBLE:
 {bible_ctx}
 
 RULES:
@@ -351,7 +426,12 @@ RULES:
 7. Map Modality ("tactical_map"): Set "visual_modality": "tactical_map" ONLY when the line genuinely depicts macro geography, borders, countries, seas, offshore oil/gas fields, pipelines/railways/routes, naval voyages, battlefronts, or macro resource/economic comparisons (NEVER for indoor rooms, portraits, or dialogue; avoid >2 consecutive map scenes). When "tactical_map", also include "map_spec":
    - Use "engine": "mapcast" (basemap "paper") for country highlights, split borders, globe dives, flights, or data choropleths. Never label all of Russia as "SIBERIA"; use "RUSSIA\\n(Siberia)" or highlight regional oblasts.
    - Use "engine": "geomap" (theme "oldatlas") for animated pipelines/routes ("line"), 3D vehicles ("model3d"), blasts ("strike"), advancing fronts ("capture"), or bar/counter charts ("chart") with a "banner": {{"tab": "YEAR", "title": "...", "sub": "..."}}. For open-sea/offshore points, set camera.offshore=true, zoomA/zoomB in 5.5-6.0 so neighboring coastlines remain visible, and add a dashed distance line.
-8. Stickadox Procedural Animation ("stickadox_scene"): Set "visual_modality": "stickadox_scene" for dynamic visual analogies, dilemmas, economic/system explainers, HUD data breakdowns, or character reactions (avoid >2 consecutive). For archival/photographic styles (e.g. century_old_photograph), use sparingly (5-10%) for diagrammatic HUD/stat explainers; for vector/stickman/explainer styles, use frequently (25-30%). Also use "historical_document" for quoted treaties/decrees/newspapers and "data_counter" for dramatic numeric/timeline jumps.
+8. Stickadox & Motion Modality Selection:
+   - Set "visual_modality": "data_counter" whenever the line highlights concrete numbers, GDP figures, dollars, percentages, or numeric jumps (e.g. "$34,000", "$2B to $28B", "9-10%") so the animated stat counter displays the real figures.
+   - Set "visual_modality": "historical_document" for quoted treaties, decrees, laws, or newspaper headlines.
+   - Set "visual_modality": "stickadox_scene" for A-vs-B comparisons ("VerdictCards"), investigations/case dossiers ("CaseFileDossier"), or human/system analogies & character reactions ("SideStage" / "EcuReaction") — avoid >2 consecutive. For archival/photographic styles (e.g. century_old_photograph), use sparingly (5-15%); for vector/stickman/explainer styles, use frequently (25-30%).{"" if animation_ratio < 0.4 else " TARGET MIX: Aim for roughly 50% animated scenes (tactical_map + stickadox_scene + historical_document + data_counter) and 50% cinematic_scene still photos across this batch."}
+9. Opening Hook (Scenes #001-#003): Make at least 1-2 of the first 3 scenes a high-energy animated hook ("stickadox_scene" or "tactical_map") so the first few seconds immediately grab viewer attention.
+10. Layered Alpha Overlays ("overlay_specs"): For "cinematic_scene" or "tactical_map" scenes that highlight a striking statistic, date/year jump, or quoted phrase, you MAY include an optional "overlay_specs" array (1 item) rendered as a transparent alpha overlay on top of the photo/map: e.g. [{{"engine": "motion", "kind": "stat_timeline", "headline": "SHORT TITLE", "metric_label": "METRIC", "start_value": 2, "target_value": 28, "suffix": "%"}}] or [{{"engine": "stickadox", "template": "BlueprintHud", "hudConfig": {{"type": "StatBar", "header": "KEY STAT", "fromPct": 0, "toPct": 85}}}}]. Otherwise set "overlay_specs": [].
 
 CONTEXT BEFORE (read-only, do not output):
 {ctx_before}
@@ -363,7 +443,7 @@ CONTEXT AFTER (read-only, do not output):
 {ctx_after}
 
 Return ONLY a JSON array of objects, one per target line:
-[{{"scene_id": "001", "environment": "exact Bible location or specific setting", "characters": ["Bible character name if present"], "visual_subject": "short concrete subject", "visual_idea": "one-line visual concept", "visual_description": "concrete present-tense visual scene", "camera_framing": "shot type & angle", "visual_modality": "cinematic_scene", "map_spec": null}}]"""
+[{{"scene_id": "001", "environment": "exact Bible location or specific setting", "characters": ["Bible character name if present"], "visual_subject": "short concrete subject", "visual_idea": "one-line visual concept", "visual_description": "concrete present-tense visual scene", "camera_framing": "shot type & angle", "visual_modality": "cinematic_scene", "map_spec": null, "overlay_specs": []}}]"""
 
         raw = engine.generate_text(
             prompt=user_prompt,
@@ -397,6 +477,8 @@ Return ONLY a JSON array of objects, one per target line:
                     mod = raw_mod if raw_mod in allowed_mods else "cinematic_scene"
                     raw_ms = item.get("map_spec")
                     map_spec = raw_ms if (mod == "tactical_map" and isinstance(raw_ms, dict)) else None
+                    raw_ovl = item.get("overlay_specs")
+                    overlay_specs = [ov for ov in raw_ovl if isinstance(ov, dict)] if (mod in ("cinematic_scene", "tactical_map") and isinstance(raw_ovl, list)) else []
                     out[sid] = {
                         "environment": str(item.get("environment", "")).strip(),
                         "characters": [str(c).strip() for c in raw_chars if str(c).strip()] if isinstance(raw_chars, list) else [],
@@ -406,6 +488,7 @@ Return ONLY a JSON array of objects, one per target line:
                         "camera_framing": str(item.get("camera_framing", "")).strip(),
                         "visual_modality": mod,
                         "map_spec": map_spec,
+                        "overlay_specs": overlay_specs,
                     }
         return out
 
@@ -432,6 +515,7 @@ Return ONLY a JSON array of objects, one per target line:
         batch_size: int = 40,
         progress_callback: Optional[Callable[[int, int, str], None]] = None,
         cancel_check: Optional[Callable[[], bool]] = None,
+        animation_ratio: float = 0.0,
     ) -> None:
         """Populates concrete visual descriptions on sliced scenes using batched LLM calls."""
         bible_ctx = cls._format_bible_context(story_intelligence)
@@ -439,6 +523,7 @@ Return ONLY a JSON array of objects, one per target line:
         results: Dict[str, Dict[str, Any]] = {}
         total = len(scenes)
 
+        active_sid = getattr(style_preset, "id", "") if style_preset else ""
         idx = 0
         while idx < total:
             if cancel_check and cancel_check():
@@ -446,7 +531,7 @@ Return ONLY a JSON array of objects, one per target line:
             step = cls._derive_batch_size(engine, batch_size)
             batch = scenes[idx:idx + step]
             try:
-                results.update(cls._describe_scene_batch(batch, scenes, index_of, bible_ctx, engine))
+                results.update(cls._describe_scene_batch(batch, scenes, index_of, bible_ctx, engine, style_id=active_sid, animation_ratio=animation_ratio))
             except Exception as exc:
                 print(f"[Stage2VisualStoryboard] Batch {batch[0].scene_id}-{batch[-1].scene_id} failed: {exc}")
             idx += len(batch)
@@ -465,7 +550,7 @@ Return ONLY a JSON array of objects, one per target line:
                 step = min(retry_cap, cls._derive_batch_size(engine, retry_cap))
                 batch = missing[retry_idx:retry_idx + step]
                 try:
-                    results.update(cls._describe_scene_batch(batch, scenes, index_of, bible_ctx, engine))
+                    results.update(cls._describe_scene_batch(batch, scenes, index_of, bible_ctx, engine, style_id=active_sid, animation_ratio=animation_ratio))
                 except Exception as exc:
                     print(f"[Stage2VisualStoryboard] Retry batch failed: {exc}")
                 retry_idx += len(batch)
@@ -489,8 +574,11 @@ Return ONLY a JSON array of objects, one per target line:
                 scene.visual_description = data["visual_description"]
             if data.get("camera_framing"):
                 scene.composition = data["camera_framing"]
-            if data.get("visual_modality") == "tactical_map":
-                scene.visual_modality = "tactical_map"
-                if data.get("map_spec"):
+            mod = data.get("visual_modality")
+            if mod in ("tactical_map", "stickadox_scene", "historical_document", "data_counter", "infographic_chart", "cinematic_scene"):
+                scene.visual_modality = mod
+                if mod == "tactical_map" and data.get("map_spec"):
                     scene.map_spec = data["map_spec"]
+            if data.get("overlay_specs"):
+                scene.overlay_specs = data["overlay_specs"]
 

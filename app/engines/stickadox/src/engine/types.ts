@@ -81,7 +81,9 @@ export type ShotTemplate =
   | 'BlueprintHud'
   | 'PovInsert'
   | 'SplitDilemma'
-  | 'OutroCard';
+  | 'OutroCard'
+  | 'CaseFileDossier'
+  | 'VerdictCards';
 
 export type EnvironmentPreset =
   | 'space_stars'
@@ -150,6 +152,9 @@ export interface SceneSpec {
   countdownValue?: number;
   countdownTimeline?: Array<{ offset: number; value: number }>;
   tracks?: KeyframeTrack[];
+  wordTimings?: Array<{ word: string; start: number; end: number }>;
+  transparent?: boolean;
+  archiveGrade?: boolean;
 }
 
 export type SfxPreset = 'boom' | 'splash' | 'ring_ping' | 'alert' | 'tick' | 'heartbeat';

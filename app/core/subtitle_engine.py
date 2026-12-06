@@ -45,6 +45,27 @@ class SubtitleEngine:
             millis = 999
         return f"{hours:02d}:{mins:02d}:{secs:02d},{millis:03d}"
 
+    @staticmethod
+    def _escape_ass_text(text: str) -> str:
+        """Escapes ASS override braces and normalizes line breaks."""
+        return (text or "").replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}").replace("\n", " ")
+
+    @staticmethod
+    def _is_animated_scene(scenes: Optional[List[Any]], t_mid: float) -> bool:
+        """Returns True if t_mid falls inside a map, Stickadox, or motion-graphic clip (subtitles hidden)."""
+        if not scenes:
+            return False
+        for sc in scenes:
+            st = float(getattr(sc, "start", 0.0))
+            en = float(getattr(sc, "end", 0.0))
+            if st <= t_mid <= en:
+                return bool(
+                    getattr(sc, "is_map_scene", False)
+                    or getattr(sc, "is_stickadox_scene", False)
+                    or getattr(sc, "is_motion_scene", False)
+                )
+        return False
+
     @classmethod
     def generate_ass_subtitles(
         cls,
@@ -53,7 +74,8 @@ class SubtitleEngine:
         config: Optional[SubtitleConfig] = None,
         words_per_line: int = 5,
         target_w: int = 1920,
-        target_h: int = 1080
+        target_h: int = 1080,
+        scenes: Optional[List[Any]] = None,
     ) -> str:
         """
         Generates an Advanced SubStation Alpha (.ass) file with word-by-word karaoke highlight timing.
@@ -116,6 +138,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
         events = []
         words = narration.words
+        if scenes and words:
+            words = [w for w in words if not cls._is_animated_scene(scenes, (w.start + w.end) * 0.5)]
         if not words:
             with open(out_p, "w", encoding="utf-8") as f:
                 f.write(header)
@@ -144,18 +168,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     if w_end <= w_start:
                         w_end = w_start + 0.15
 
+                    base_bord = max(2, cfg.outline_width)
                     word_tokens = []
                     for w_i, w in enumerate(chunk):
-                        w_text = w.word
+                        w_text = cls._escape_ass_text(w.word)
                         if is_bold:
                             w_text = w_text.upper()
                         if w_i == target_idx:
-                            # 150% enlarged spoken word with active highlight color
-                            word_tokens.append(f"{{\\fscx150\\fscy150\\c{primary_ass}}}{w_text}{{\\fscx100\\fscy100\\c{secondary_ass}}}")
+                            # Color + subtle border emphasis without horizontal width-jump wrapping
+                            word_tokens.append(f"{{\\c{primary_ass}\\bord{base_bord + 2}}}{w_text}{{\\c{secondary_ass}\\bord{base_bord}}}")
                         else:
-                            # Inactive surrounding word in base color at 100%
-                            word_tokens.append(f"{{\\fscx100\\fscy100\\c{secondary_ass}}}{w_text}")
+                            word_tokens.append(f"{{\\c{secondary_ass}\\bord{base_bord}}}{w_text}")
 
+                    t_mid = (w_start + w_end) * 0.5
+                    if cls._is_animated_scene(scenes, t_mid):
+                        continue
                     line_text = " ".join(word_tokens)
                     start_fmt = cls._format_ass_time(w_start)
                     end_fmt = cls._format_ass_time(w_end)
@@ -164,7 +191,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             else:
                 line_start = chunk[0].start
                 line_end = chunk[-1].end
-                line_text = " ".join(w.word for w in chunk)
+                if cls._is_animated_scene(scenes, (line_start + line_end) * 0.5):
+                    i += chunk_size
+                    continue
+                line_text = " ".join(cls._escape_ass_text(w.word) for w in chunk)
                 start_fmt = cls._format_ass_time(line_start)
                 end_fmt = cls._format_ass_time(line_end)
                 event_line = f"Dialogue: 0,{start_fmt},{end_fmt},Default,,0,0,0,,{line_text}"

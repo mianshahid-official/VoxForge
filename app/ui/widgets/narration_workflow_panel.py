@@ -1057,10 +1057,22 @@ class NarrationWorkflowPanel(QWidget):
                         self.json_path = str(c)
                         break
 
-        prev_map_meta = {
-            sc.scene_id: (sc.visual_modality, sc.map_spec)
+        prev_modality_meta = {
+            sc.scene_id: (
+                sc.visual_modality,
+                sc.map_spec,
+                sc.stickadox_spec,
+                sc.motion_spec,
+                list(sc.overlay_specs or []),
+            )
             for sc in (self.scenes or [])
-            if getattr(sc, "visual_modality", "cinematic_scene") == "tactical_map" or getattr(sc, "map_spec", None)
+            if (
+                getattr(sc, "visual_modality", "cinematic_scene") != "cinematic_scene"
+                or getattr(sc, "map_spec", None)
+                or getattr(sc, "stickadox_spec", None)
+                or getattr(sc, "motion_spec", None)
+                or getattr(sc, "overlay_specs", None)
+            )
         }
         total_audio_dur = self.narration.duration_seconds if self.narration else None
         try:
@@ -1077,10 +1089,15 @@ class NarrationWorkflowPanel(QWidget):
                 total_audio_duration=total_audio_dur
             )
 
-        if prev_map_meta:
+        if prev_modality_meta:
             for sc in self.scenes:
-                if sc.scene_id in prev_map_meta:
-                    sc.visual_modality, sc.map_spec = prev_map_meta[sc.scene_id]
+                if sc.scene_id in prev_modality_meta:
+                    mod, ms, ss, mots, ovls = prev_modality_meta[sc.scene_id]
+                    sc.visual_modality = mod
+                    sc.map_spec = ms
+                    sc.stickadox_spec = ss
+                    sc.motion_spec = mots
+                    sc.overlay_specs = ovls
 
         self.lbl_align_stats.setText(f"✓ {len(self.scenes)} Visual Beats Aligned & Synchronized")
         self.lbl_align_stats.setStyleSheet("color: #FF4B4B; font-size: 11px; font-weight: 700; margin-left: 10px; background: transparent; border: none;")
@@ -1319,79 +1336,8 @@ class NarrationWorkflowPanel(QWidget):
             self.bibles_updated.emit(self.bibles)
 
     # =========================================================================
-    # STEP 5 ACTIONS: BATCH PROMPT GENERATION
+    # STEP 5 ACTIONS: PROCEED TO STUDIO
     # =========================================================================
-
-    def _on_start_prompt_generation(self):
-        if not self.scenes:
-            self._on_align_visuals()
-
-        if not self.scenes:
-            QMessageBox.warning(self, "No Scenes", "Please align visual ideas with timestamps before generating prompts.")
-            return
-
-        style_id = self.style_matrix.current_style_id()
-        aspect_ratio = "16:9"
-        model = "qwen/qwen3.8-27b"
-        batch_size = 4
-
-        # If bibles not yet extracted, construct a dynamic base
-        if not self.bibles:
-            self.bibles = {
-                "story_bible": {"logline": self.story_text[:160]},
-                "characters": [{"name": "Protagonist", "physical_description": "Survivor", "clothing_and_gear": "Standard survival gear"}],
-                "environments": [{"name": "Primary Setting", "architectural_style": "Story environment"}],
-                "visual_style_bible": {"color_palette": "Consistent with selected style"}
-            }
-
-        self.btn_generate_prompts.setEnabled(False)
-        self.btn_stop_prompts.setEnabled(True)
-        self.progress_bar.setValue(0)
-        self.lbl_progress_status.setText("Starting Groq prompt expansion worker...")
-
-        self._prompt_worker = BatchPromptGenerationWorker(
-            scenes=self.scenes,
-            bibles=self.bibles,
-            story_context=self.story_text or "Story Narrative",
-            visual_style_id=style_id,
-            aspect_ratio=aspect_ratio,
-            model=model,
-            batch_size=batch_size,
-            force_regenerate=False,
-            parent=self
-        )
-        self._prompt_worker.progress_updated.connect(self._on_prompt_progress)
-        self._prompt_worker.generation_finished.connect(self._on_prompt_generation_finished)
-        self._prompt_worker.generation_failed.connect(self._on_prompt_generation_failed)
-        self._prompt_worker.start()
-
-    def _on_stop_prompt_generation(self):
-        if self._prompt_worker:
-            self._prompt_worker.cancel()
-            self.lbl_progress_status.setText("Generation stopped by user.")
-            self.btn_generate_prompts.setEnabled(True)
-            self.btn_stop_prompts.setEnabled(False)
-
-    def _on_prompt_progress(self, current: int, total: int, status_msg: str):
-        pct = int((current / total) * 100) if total > 0 else 0
-        self.progress_bar.setValue(pct)
-        self.lbl_progress_status.setText(status_msg)
-
-    def _on_prompt_generation_finished(self, updated_scenes: List[VisualScene]):
-        self.scenes = updated_scenes
-        self.btn_generate_prompts.setEnabled(True)
-        self.btn_stop_prompts.setEnabled(False)
-        self.progress_bar.setValue(100)
-        self.lbl_progress_status.setText(f"✅ Generated {len(updated_scenes)} detailed image prompts matching selected style!")
-        self.lbl_progress_status.setStyleSheet("color: #34D399; font-size: 11px; font-weight: 600;")
-        self.prompts_generated.emit(self.scenes)
-
-    def _on_prompt_generation_failed(self, error_msg: str):
-        self.btn_generate_prompts.setEnabled(True)
-        self.btn_stop_prompts.setEnabled(False)
-        self.lbl_progress_status.setText(f"❌ Generation error: {error_msg[:60]}")
-        self.lbl_progress_status.setStyleSheet("color: #EF4444; font-size: 11px;")
-        QMessageBox.critical(self, "Prompt Generation Error", f"Prompt generation error:\n{error_msg}")
 
     def _on_proceed_to_studio(self):
         """Validates alignment, synchronizes state, and navigates to Studio page for approval."""

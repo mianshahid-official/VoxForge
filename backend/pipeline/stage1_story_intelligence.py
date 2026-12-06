@@ -181,7 +181,7 @@ class Stage1StoryIntelligence:
         Executes dynamic story intelligence extraction.
         """
         if not story_text and narration:
-            story_text = narration.text
+            story_text = narration.transcript or narration.raw_text
 
         story_text = story_text.strip() if story_text else ""
         if not story_text:

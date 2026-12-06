@@ -354,6 +354,8 @@ class AssetManager:
         updated_scenes = []
         non_map_cursor = 0
         stickadox_dir = (maps_dir.parent / "stickadox") if maps_dir else None
+        motion_dir = (maps_dir.parent / "motion") if maps_dir else None
+        overlays_dir = (maps_dir.parent / "overlays") if maps_dir else None
 
         for i, sc in enumerate(scenes):
             sc_copy = sc.model_copy(deep=True)
@@ -389,6 +391,30 @@ class AssetManager:
                     bound_count += 1
                 updated_scenes.append(sc_copy)
                 continue
+
+            # Motion graphic scene: bind rendered motion .mp4 if present
+            if sc_copy.is_motion_scene:
+                resolved_mot: Optional[Path] = None
+                if sc_copy.motion_video_path and Path(sc_copy.motion_video_path).exists():
+                    resolved_mot = Path(sc_copy.motion_video_path)
+                elif motion_dir and motion_dir.exists():
+                    for cand in (motion_dir / f"motion_{sc_copy.scene_id}.mp4", motion_dir / f"{sc_copy.scene_id}.mp4"):
+                        if cand.exists():
+                            resolved_mot = cand
+                            break
+                if resolved_mot:
+                    sc_copy.motion_video_path = str(resolved_mot.resolve())
+                    bound_count += 1
+                    updated_scenes.append(sc_copy)
+                    continue
+
+            # Optional transparent overlay video binding (does not skip base image)
+            if not (sc_copy.overlay_video_path and Path(sc_copy.overlay_video_path).exists()):
+                if overlays_dir and overlays_dir.exists():
+                    for cand in (overlays_dir / f"overlay_{sc_copy.scene_id}.webm", overlays_dir / f"overlay_{sc_copy.scene_id}.mov"):
+                        if cand.exists():
+                            sc_copy.overlay_video_path = str(cand.resolve())
+                            break
 
             # Non-map still-image scene
             if sequential_non_map_mode:

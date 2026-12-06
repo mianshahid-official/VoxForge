@@ -176,6 +176,10 @@ class StoryboardExporter:
                 img_entry["stickadox_video_path"] = sc.stickadox_video_path
             if sc.stickadox_spec:
                 img_entry["stickadox_spec"] = sc.stickadox_spec
+            if sc.overlay_specs:
+                img_entry["overlay_specs"] = sc.overlay_specs
+            if sc.overlay_video_path:
+                img_entry["overlay_video_path"] = sc.overlay_video_path
             images_list.append(img_entry)
 
         return {

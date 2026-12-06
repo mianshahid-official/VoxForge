@@ -94,21 +94,19 @@ class SettingsManager:
                 data = json.load(f)
             settings = AppSettings(**data)
             
-            # Guarantee workspace directory stays strictly inside current app repository
+            # Preserve valid user-configured workspace directory (including external paths)
             ws_path = str(settings.workspace_directory or "").strip()
-            base_str = str(base_dir.resolve()).lower()
-            
+
             if (not ws_path or
                 "v2promptbeast" in ws_path.lower() or
                 "promptbeast_projects" in ws_path.lower() or
-                not ws_path.lower().startswith(base_str) or
                 not Path(ws_path).exists()):
                 settings.workspace_directory = default_ws
 
-            # Clean recent_projects so they only show projects from this workspace
+            # Clean recent_projects to existing non-legacy directories
             clean_recents = []
             for rp in settings.recent_projects:
-                if rp and Path(rp).exists() and "v2promptbeast" not in rp.lower() and str(Path(rp).resolve()).lower().startswith(base_str):
+                if rp and Path(rp).exists() and "v2promptbeast" not in rp.lower():
                     clean_recents.append(str(Path(rp).resolve()))
             settings.recent_projects = clean_recents
 

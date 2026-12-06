@@ -272,6 +272,7 @@ class CloudJobWorker(QThread):
                         force_regenerate=True,
                         allow_partial=True,
                         maps_dir=maps_dir,
+                        narration=self.request.narration,
                     )
                     by_id = {s.scene_id: s for s in updated_subset}
                     final_scenes = [by_id.get(s.scene_id, s) for s in planned_scenes]
@@ -290,6 +291,7 @@ class CloudJobWorker(QThread):
                     progress_callback=_on_prompt_batch_progress,
                     allow_partial=True,
                     maps_dir=maps_dir,
+                    narration=self.request.narration,
                 )
             self.scenes_streamed.emit(list(final_scenes))
 
@@ -370,6 +372,65 @@ class SceneRegenerateWorker(QThread):
                 eng = (sc_copy.map_spec or {}).get("engine", "mapcast").upper()
                 sc_copy.prompt = f"[MAP ANIMATION - {eng}] {sc_copy.visual_subject}"
                 sc_copy.map_video_path = mp4_path
+                sc_copy.generation_status = "generated"
+                sc_copy.is_validated = True
+                resp = SceneRegenerateResponse(
+                    scene_id=sc_copy.scene_id,
+                    prompt=sc_copy.prompt,
+                    scene=sc_copy,
+                )
+                self.regenerate_completed.emit(resp)
+                return
+
+            if self.request.scene.is_stickadox_scene:
+                from pathlib import Path
+                from app.core.stickadox_engine import StickadoxEngine
+                from app.core.map_engine import MapEngine
+
+                base_dir = Path(self.maps_dir).parent if self.maps_dir else Path("projects/_cache")
+                target_stick_dir = base_dir / "stickadox"
+                sc_copy = self.request.scene.model_copy(deep=True)
+                w, h = MapEngine.dimensions_for_aspect(getattr(self.request, "aspect_ratio", "16:9"))
+                raw_model = getattr(self.request, "model_name", "qwen/qwen3.8-27b") or "qwen/qwen3.8-27b"
+                engine = GroqInferenceEngine(model_name=raw_model)
+                sc_copy.stickadox_spec = StickadoxEngine.direct_scene_with_llm(
+                    sc_copy,
+                    story_context=self.request.story_summary or "",
+                    style_id=self.request.visual_style_id,
+                    engine=engine,
+                    width=w,
+                    height=h,
+                )
+                StickadoxEngine.render_all_stickadox_scenes(
+                    [sc_copy],
+                    target_stick_dir,
+                    width=w,
+                    height=h,
+                    style_id=self.request.visual_style_id,
+                    force=True,
+                )
+                tpl = (sc_copy.stickadox_spec or {}).get("template", "Stickadox")
+                sc_copy.prompt = f"[STICKADOX ANIMATION - {tpl}] {sc_copy.visual_subject}"
+                sc_copy.generation_status = "generated"
+                sc_copy.is_validated = True
+                resp = SceneRegenerateResponse(
+                    scene_id=sc_copy.scene_id,
+                    prompt=sc_copy.prompt,
+                    scene=sc_copy,
+                )
+                self.regenerate_completed.emit(resp)
+                return
+
+            if self.request.scene.is_motion_scene:
+                from pathlib import Path
+                from app.core.motion_engine import MotionGraphicsEngine
+                from app.core.map_engine import MapEngine
+
+                base_dir = Path(self.maps_dir).parent if self.maps_dir else Path("projects/_cache")
+                target_motion_dir = base_dir / "motion"
+                sc_copy = self.request.scene.model_copy(deep=True)
+                w, h = MapEngine.dimensions_for_aspect(getattr(self.request, "aspect_ratio", "16:9"))
+                MotionGraphicsEngine.render_all_motion_scenes([sc_copy], target_motion_dir, width=w, height=h, force=True)
                 sc_copy.generation_status = "generated"
                 sc_copy.is_validated = True
                 resp = SceneRegenerateResponse(

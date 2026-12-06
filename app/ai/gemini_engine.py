@@ -172,6 +172,7 @@ class GeminiEngine(BaseInferenceEngine):
         payload: Dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
+                "temperature": temperature,
                 "maxOutputTokens": max_tokens,
             },
         }
@@ -233,6 +234,10 @@ class GeminiEngine(BaseInferenceEngine):
                         last_error = f"Gemini server error ({resp.status_code}): {resp.text[:250]}"
                         self.key_pool.mark_rate_limited(api_key, cooldown_seconds=2.0)
                         continue
+
+                    if resp.status_code == 404:
+                        last_error = f"Gemini model {active_model} not found (404): {resp.text[:250]}"
+                        break
 
                     last_error = f"Gemini HTTP {resp.status_code}: {resp.text[:300]}"
                     saw_transient = False

@@ -7,12 +7,14 @@ interface EnvironmentLayerProps {
   environment: EnvironmentPreset;
   localT: number;
   blur?: boolean;
+  archiveGrade?: boolean;
 }
 
 export const EnvironmentLayer: React.FC<EnvironmentLayerProps> = ({
   environment,
   localT,
   blur = false,
+  archiveGrade = false,
 }) => {
   const style: React.CSSProperties = {
     position: 'absolute',
@@ -255,6 +257,47 @@ export const EnvironmentLayer: React.FC<EnvironmentLayerProps> = ({
         );
 
       case 'blueprint_grid':
+        if (archiveGrade) {
+          return (
+            <>
+              <defs>
+                <radialGradient id="arch-parchment" cx="50%" cy="45%" r="72%">
+                  <stop offset="0%" stopColor="#F2E6CB" />
+                  <stop offset="65%" stopColor="#E4D2AA" />
+                  <stop offset="100%" stopColor="#CBB282" />
+                </radialGradient>
+                <pattern id="arch-grid" width={60} height={60} patternUnits="userSpaceOnUse">
+                  <path
+                    d="M 60 0 L 0 0 0 60"
+                    fill="none"
+                    stroke="rgba(75, 53, 30, 0.16)"
+                    strokeWidth={1.25}
+                  />
+                </pattern>
+              </defs>
+              <rect width={STAGE.width} height={STAGE.height} fill="url(#arch-parchment)" />
+              <rect width={STAGE.width} height={STAGE.height} fill="url(#arch-grid)" />
+              <rect
+                x={28}
+                y={28}
+                width={STAGE.width - 56}
+                height={STAGE.height - 56}
+                fill="none"
+                stroke="rgba(75, 53, 30, 0.42)"
+                strokeWidth={3}
+              />
+              <rect
+                x={38}
+                y={38}
+                width={STAGE.width - 76}
+                height={STAGE.height - 76}
+                fill="none"
+                stroke="rgba(75, 53, 30, 0.22)"
+                strokeWidth={1.5}
+              />
+            </>
+          );
+        }
         return (
           <>
             <rect width={STAGE.width} height={STAGE.height} fill={COLORS.blueprintBg} />

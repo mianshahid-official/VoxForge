@@ -390,7 +390,21 @@ class VideoRenderer:
                     "-r", str(fps),
                     str(seg_file)
                 ]
-                if asset_kind == "video":
+                overlay_path = getattr(sc, "overlay_video_path", None)
+                has_overlay = bool(overlay_path and Path(overlay_path).exists())
+                if has_overlay:
+                    ovl_dec = ["-c:v", "libvpx-vp9"] if str(overlay_path).lower().endswith(".webm") else []
+                    ovl_fc = (
+                        f"[0:v]{full_filter}[vbase];"
+                        f"[1:v]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
+                        f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:0x00000000,format=yuva420p,fps={fps}[vovl];"
+                        f"[vbase][vovl]overlay=x=0:y=0:shortest=1:format=auto[vout]"
+                    )
+                    if asset_kind == "video":
+                        seg_cmd = ["ffmpeg", "-y", "-i", eff_asset_path] + ovl_dec + ["-i", str(overlay_path), "-an", "-filter_complex", ovl_fc, "-map", "[vout]"] + common_enc
+                    else:
+                        seg_cmd = ["ffmpeg", "-y", "-loop", "1", "-t", f"{exact_dur:.6f}", "-i", eff_asset_path] + ovl_dec + ["-i", str(overlay_path), "-an", "-filter_complex", ovl_fc, "-map", "[vout]"] + common_enc
+                elif asset_kind == "video":
                     seg_cmd = ["ffmpeg", "-y", "-i", eff_asset_path, "-an", "-vf", full_filter] + common_enc
                 elif use_slider and prev_path is not None:
                     # #12 Before vs. After Slider Wipe (prev_path -> eff_asset_path)
@@ -468,7 +482,8 @@ class VideoRenderer:
                         output_ass_path=sub_file,
                         config=cfg.subtitle_config,
                         target_w=target_w,
-                        target_h=target_h
+                        target_h=target_h,
+                        scenes=scenes,
                     )
                     escaped_sub = escape_ffmpeg_filter_path(sub_file)
                     filter_chains.append(f"{current_v}ass='{escaped_sub}'[vfinal]")
@@ -479,9 +494,9 @@ class VideoRenderer:
             if narration and narration.duration_seconds > 0:
                 total_duration = min(total_duration, narration.duration_seconds)
 
-            # #7 Synthesized Micro-Foley SFX Track mixed quietly under voiceover
+            # #7 Synthesized Micro-Foley SFX Track mixed quietly under voiceover (normalize=0 preserves full voiceover level)
             foley_wav = build_foley_wav(foley_events, total_duration + 1.0, temp_dir / "foley.wav")
-            filter_chains.append("[1:a][2:a]amix=inputs=2:duration=first:dropout_transition=0:weights=1 0.15[afinal]")
+            filter_chains.append("[1:a][2:a]amix=inputs=2:duration=first:dropout_transition=0:weights=1 0.15:normalize=0[afinal]")
 
             final_cmd = [
                 "ffmpeg", "-y",

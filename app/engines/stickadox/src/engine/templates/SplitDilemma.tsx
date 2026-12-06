@@ -9,9 +9,10 @@ interface SplitDilemmaProps {
   scene: SceneSpec;
   localT: number;
   allScenes: SceneSpec[];
+  hideBackground?: boolean;
 }
 
-export const SplitDilemma: React.FC<SplitDilemmaProps> = ({ scene, localT, allScenes }) => {
+export const SplitDilemma: React.FC<SplitDilemmaProps> = ({ scene, localT, allScenes, hideBackground = false }) => {
   const split = scene.splitConfig;
   const topScene = allScenes.find((s) => s.id === split?.topSceneId);
   const bottomScene = allScenes.find((s) => s.id === split?.bottomSceneId);
@@ -38,10 +39,12 @@ export const SplitDilemma: React.FC<SplitDilemmaProps> = ({ scene, localT, allSc
         }}
       >
         <div style={{ transform: 'translateY(-420px)' }}>
-          <EnvironmentLayer
-            environment={topScene?.environment ?? scene.environment}
-            localT={localT}
-          />
+          {!hideBackground && (
+            <EnvironmentLayer
+              environment={topScene?.environment ?? scene.environment}
+              localT={localT}
+            />
+          )}
           <svg width={STAGE.width} height={STAGE.height} viewBox={`0 0 ${STAGE.width} ${STAGE.height}`} style={{ position: 'absolute', inset: 0 }}>
             {(topScene?.characters ?? [
               {
@@ -109,10 +112,12 @@ export const SplitDilemma: React.FC<SplitDilemmaProps> = ({ scene, localT, allSc
         }}
       >
         <div style={{ transform: 'translateY(-420px)' }}>
-          <EnvironmentLayer
-            environment={bottomScene?.environment ?? scene.environment}
-            localT={localT}
-          />
+          {!hideBackground && (
+            <EnvironmentLayer
+              environment={bottomScene?.environment ?? scene.environment}
+              localT={localT}
+            />
+          )}
           <svg width={STAGE.width} height={STAGE.height} viewBox={`0 0 ${STAGE.width} ${STAGE.height}`} style={{ position: 'absolute', inset: 0 }}>
             {(bottomScene?.characters ?? [
               {
@@ -153,7 +158,7 @@ export const SplitDilemma: React.FC<SplitDilemmaProps> = ({ scene, localT, allSc
         )}
       </div>
 
-      <ParticlesLayer mode={scene.particleMode} localT={localT} />
+      {!hideBackground && <ParticlesLayer mode={scene.particleMode} localT={localT} />}
 
       {/* Centered Giant Countdown Numeral */}
       <div

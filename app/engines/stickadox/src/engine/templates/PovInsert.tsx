@@ -8,9 +8,10 @@ import type { PovWidgetType, SceneSpec } from '../types';
 interface TemplateProps {
   scene: SceneSpec;
   localT: number;
+  hideBackground?: boolean;
 }
 
-export const PovInsert: React.FC<TemplateProps> = ({ scene, localT }) => {
+export const PovInsert: React.FC<TemplateProps> = ({ scene, localT, hideBackground = false }) => {
   const cfg = scene.povConfig ?? {};
   const povType = (cfg.type as PovWidgetType) ?? 'WristWatch';
 
@@ -251,7 +252,7 @@ export const PovInsert: React.FC<TemplateProps> = ({ scene, localT }) => {
 
   return (
     <div style={{ position: 'relative', width: STAGE.width, height: STAGE.height, overflow: 'hidden' }}>
-      <EnvironmentLayer environment={scene.environment} localT={localT} blur />
+      {!hideBackground && <EnvironmentLayer environment={scene.environment} localT={localT} blur />}
       <svg
         width={STAGE.width}
         height={STAGE.height}
@@ -260,7 +261,7 @@ export const PovInsert: React.FC<TemplateProps> = ({ scene, localT }) => {
       >
         {renderPov()}
       </svg>
-      <ParticlesLayer mode={scene.particleMode} localT={localT} />
+      {!hideBackground && <ParticlesLayer mode={scene.particleMode} localT={localT} />}
     </div>
   );
 };

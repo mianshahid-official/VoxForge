@@ -278,7 +278,7 @@ class PromptCardWidget(QFrame):
 
         vid_path = getattr(self.scene, "rendered_video_path", None) or getattr(self.scene, "map_video_path", None)
         if vid_path and Path(vid_path).exists():
-            prev_txt = "▶ Play" if getattr(self.scene, "is_stickadox_scene", False) else "🗺️ Play"
+            prev_txt = "▶ Play" if (getattr(self.scene, "is_stickadox_scene", False) or getattr(self.scene, "is_motion_scene", False)) else "🗺️ Play"
             prev_btn = QPushButton(prev_txt)
             prev_btn.setFixedHeight(20)
             prev_btn.setCursor(Qt.PointingHandCursor)
@@ -863,6 +863,40 @@ class PromptGridWidget(QWidget):
         self.map_progress_row.setVisible(False)
         lp_layout.addWidget(self.map_progress_row)
 
+        # Third live progress bar for Stickadox & Documentary Animations
+        self.anim_progress_row = QWidget()
+        ap_layout = QVBoxLayout(self.anim_progress_row)
+        ap_layout.setContentsMargins(0, 4, 0, 0)
+        ap_layout.setSpacing(4)
+        ap_top = QHBoxLayout()
+        self.anim_progress_msg_lbl = QLabel("🎬 Animations: Preparing procedural animations...")
+        self.anim_progress_msg_lbl.setStyleSheet(f"color: {COLOR_TEXT_PRIMARY}; font-size: 12px; font-weight: 700;")
+        ap_top.addWidget(self.anim_progress_msg_lbl, 1)
+        self.anim_progress_pct_lbl = QLabel("0%")
+        self.anim_progress_pct_lbl.setStyleSheet("color: #38BDF8; font-size: 12px; font-weight: 800; font-family: monospace;")
+        ap_top.addWidget(self.anim_progress_pct_lbl)
+        ap_layout.addLayout(ap_top)
+
+        self.anim_progress_bar = QProgressBar()
+        self.anim_progress_bar.setFixedHeight(8)
+        self.anim_progress_bar.setRange(0, 100)
+        self.anim_progress_bar.setValue(0)
+        self.anim_progress_bar.setTextVisible(False)
+        self.anim_progress_bar.setStyleSheet("""
+            QProgressBar {
+                background-color: #181818;
+                border: 1px solid #282828;
+                border-radius: 4px;
+            }
+            QProgressBar::chunk {
+                background: #38BDF8;
+                border-radius: 3px;
+            }
+        """)
+        ap_layout.addWidget(self.anim_progress_bar)
+        self.anim_progress_row.setVisible(False)
+        lp_layout.addWidget(self.anim_progress_row)
+
         self.live_progress_panel.setVisible(False)
         root.addWidget(self.live_progress_panel)
 
@@ -919,6 +953,10 @@ class PromptGridWidget(QWidget):
             self.map_progress_bar.setValue(0)
             self.map_progress_pct_lbl.setText("0%")
             self.map_progress_row.setVisible(False)
+        if hasattr(self, "anim_progress_row"):
+            self.anim_progress_bar.setValue(0)
+            self.anim_progress_pct_lbl.setText("0%")
+            self.anim_progress_row.setVisible(False)
         self.live_progress_panel.setVisible(True)
         if not self._spinner_timer.isActive():
             self._spinner_timer.start()
@@ -932,6 +970,13 @@ class PromptGridWidget(QWidget):
                 self.map_progress_msg_lbl.setText(f"🗺️ {clean_msg}")
                 self.map_progress_pct_lbl.setText(f"{pct}%")
                 self.map_progress_bar.setValue(pct)
+        elif message and message.startswith("[ANIM]"):
+            clean_msg = message[6:].strip()
+            if hasattr(self, "anim_progress_row"):
+                self.anim_progress_row.setVisible(True)
+                self.anim_progress_msg_lbl.setText(f"🎬 {clean_msg}")
+                self.anim_progress_pct_lbl.setText(f"{pct}%")
+                self.anim_progress_bar.setValue(pct)
         else:
             if message:
                 clean_msg = message[9:].strip() if message.startswith("[PROMPTS]") else message
@@ -947,6 +992,8 @@ class PromptGridWidget(QWidget):
         self._spinner_timer.stop()
         if hasattr(self, "map_progress_row"):
             self.map_progress_row.setVisible(False)
+        if hasattr(self, "anim_progress_row"):
+            self.anim_progress_row.setVisible(False)
         self.live_progress_panel.setVisible(False)
 
     @staticmethod
@@ -958,6 +1005,10 @@ class PromptGridWidget(QWidget):
             return not (getattr(sc, "map_video_path", None) and Path(sc.map_video_path).exists())
         if getattr(sc, "is_stickadox_scene", False):
             return not (getattr(sc, "stickadox_video_path", None) and Path(sc.stickadox_video_path).exists())
+        if getattr(sc, "is_motion_scene", False) and not getattr(sc, "motion_video_path", None):
+            return True
+        if getattr(sc, "motion_video_path", None) and not Path(sc.motion_video_path).exists():
+            return True
         p = (sc.prompt or "").strip()
         if not p:
             return True

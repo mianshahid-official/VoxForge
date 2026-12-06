@@ -26,7 +26,8 @@ export function getBasemap(name) {
 
 // Credits for the sources a render actually used.
 export function attribution(name, zooms) {
-  const used = getBasemap(name).sources.filter((s, i, all) => zooms.some((z) => z <= s.upTo && (i === 0 || z > all[i - 1].upTo)));
+  const ints = zooms.map((z) => Math.floor(z));
+  const used = getBasemap(name).sources.filter((s, i, all) => ints.some((z) => z <= s.upTo && (i === 0 || z > all[i - 1].upTo)));
   return [...new Set(used.map((s) => s.credit))].join('; ');
 }
 

@@ -168,7 +168,14 @@ class TimelineValidator:
                     suggested_action="Enter visual subject or regenerate scene."
                 ))
 
-            if not sc.prompt or not sc.prompt.strip():
+            is_non_image_anim = (
+                getattr(sc, "is_map_scene", False)
+                or getattr(sc, "is_stickadox_scene", False)
+                or getattr(sc, "is_motion_scene", False)
+            )
+            if is_non_image_anim:
+                pass
+            elif not sc.prompt or not sc.prompt.strip():
                 issues.append(ValidationIssue(
                     scene_id=sc.scene_id,
                     severity=ValidationSeverity.ERROR,
@@ -209,14 +216,14 @@ class TimelineValidator:
                         suggested_action="Replace with concrete physical lighting and camera descriptions."
                     ))
 
-                # Check excessive verbosity (target 50-90 words)
-                if len(words) > 135:
+                # Check excessive verbosity (Stage 3 targets 180-220 words for rich imagery)
+                if len(words) > 300:
                     issues.append(ValidationIssue(
                         scene_id=sc.scene_id,
                         severity=ValidationSeverity.INFO,
                         rule="EXCESSIVE_VERBOSITY",
-                        message=f"Scene {sc.scene_id} prompt has {len(words)} words (recommended: 50-90 words). Consider trimming aesthetic filler.",
-                        suggested_action="Streamline prompt to 50-90 words focusing on action, setting, and composition."
+                        message=f"Scene {sc.scene_id} prompt has {len(words)} words (recommended <= 300 words). Consider trimming aesthetic filler.",
+                        suggested_action="Streamline prompt focusing on action, setting, and composition."
                     ))
 
         # 6. Repetitive Visual Loop Detection across consecutive scenes

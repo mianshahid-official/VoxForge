@@ -85,7 +85,7 @@ def import_script_json(file_path_or_str: str) -> JSONImportResult:
 
         duration = float(data.get("duration", word_list[-1].end))
         narration = NarrationData(
-            text=text,
+            transcript=text,
             words=word_list,
             duration_seconds=duration,
             is_estimated=False
@@ -160,7 +160,7 @@ def import_script_json(file_path_or_str: str) -> JSONImportResult:
         if word_list:
             duration = word_list[-1].end
             narration = NarrationData(
-                text=story_text,
+                transcript=story_text,
                 words=word_list,
                 duration_seconds=duration,
                 is_estimated=False

@@ -10,9 +10,10 @@ import type { SceneSpec } from '../types';
 interface TemplateProps {
   scene: SceneSpec;
   localT: number;
+  hideBackground?: boolean;
 }
 
-export const SideStage: React.FC<TemplateProps> = ({ scene, localT }) => {
+export const SideStage: React.FC<TemplateProps> = ({ scene, localT, hideBackground = false }) => {
   const duration = Math.max(0.1, scene.end - scene.start);
   const cam = evalTargetTracks(scene.tracks, 'camera', localT, { scale: 1.0, x: 0, y: 0 });
   const hasCamScale = scene.tracks?.some((t) => t.targetId === 'camera' && t.prop === 'scale');
@@ -28,7 +29,7 @@ export const SideStage: React.FC<TemplateProps> = ({ scene, localT }) => {
           transformOrigin: 'center center',
         }}
       >
-        <EnvironmentLayer environment={scene.environment} localT={localT} />
+        {!hideBackground && <EnvironmentLayer environment={scene.environment} localT={localT} />}
 
         <svg
           width={STAGE.width}
@@ -228,13 +229,14 @@ export const SideStage: React.FC<TemplateProps> = ({ scene, localT }) => {
                   scale: tr.scale,
                 }}
                 localT={localT}
+                wordTimings={scene.wordTimings}
               />
             );
           })}
         </svg>
       </div>
 
-      <ParticlesLayer mode={scene.particleMode} localT={localT} />
+      {!hideBackground && <ParticlesLayer mode={scene.particleMode} localT={localT} />}
 
       {scene.calloutText && (() => {
         const popP = applyEase(clamp(localT / 0.25, 0, 1), 'backOut');

@@ -547,6 +547,16 @@ class MainWindow(QMainWindow):
 
         params_row.addStretch()
 
+        self.anim_ratio_combo = PBComboBox()
+        self.anim_ratio_combo.setToolTip("Target mix between still images and animations (Maps + Custom HTML/SVG + Motion)")
+        self.anim_ratio_combo.addItem("Mix: Auto (Style)", 0.0)
+        self.anim_ratio_combo.addItem("Mix: 50% Still / 50% Anim", 0.5)
+        self.anim_ratio_combo.addItem("Mix: 70% Still / 30% Anim", 0.3)
+        self.anim_ratio_combo.addItem("Mix: 30% Still / 70% Anim", 0.7)
+        self.anim_ratio_combo.addItem("Mix: 100% Animated", 1.0)
+        self.anim_ratio_combo.currentIndexChanged.connect(self._on_anim_ratio_changed)
+        params_row.addWidget(self.anim_ratio_combo)
+
         self.pacing_badge = QLabel("⚡ AI Pacing (2–4s, flex 6s)")
         self.pacing_badge.setStyleSheet(f"""
             color: {COLOR_BRAND_PRIMARY};
@@ -1846,6 +1856,11 @@ class MainWindow(QMainWindow):
             self.style_preview_name.setText(preset.name)
             self.style_preview_desc.setText(preset.description)
 
+    def _on_anim_ratio_changed(self, _idx: int):
+        if hasattr(self, "anim_ratio_combo") and hasattr(self, "project"):
+            val = self.anim_ratio_combo.currentData()
+            self.project.config.animation_ratio = float(val if val is not None else 0.0)
+
     def _on_count_mode_toggled(self, checked: bool):
         is_exact = self.count_exact_radio.isChecked()
         self.target_count_spin.setEnabled(is_exact)
@@ -1937,6 +1952,18 @@ class MainWindow(QMainWindow):
         self.min_dur_spin.setValue(proj.config.min_duration)
         self.pref_dur_spin.setValue(proj.config.preferred_duration)
         self.max_dur_spin.setValue(proj.config.max_duration)
+
+        if hasattr(self, "anim_ratio_combo"):
+            target_r = float(getattr(proj.config, "animation_ratio", 0.0) or 0.0)
+            best_idx = 0
+            for i in range(self.anim_ratio_combo.count()):
+                d = self.anim_ratio_combo.itemData(i)
+                if d is not None and abs(float(d) - target_r) < 0.05:
+                    best_idx = i
+                    break
+            self.anim_ratio_combo.blockSignals(True)
+            self.anim_ratio_combo.setCurrentIndex(best_idx)
+            self.anim_ratio_combo.blockSignals(False)
 
         # 4. Heal dummy 3.5s scenes if narration/timestamps exist
         if proj.state.scenes and len(proj.state.scenes) > 1:
@@ -2811,7 +2838,6 @@ class MainWindow(QMainWindow):
             pass
         event.accept()
         QApplication.instance().quit()
-        os._exit(0)
 
     def _on_job_completed(self, resp):
         try:
@@ -3120,12 +3146,15 @@ class MainWindow(QMainWindow):
             model_name=self.settings.default_model
         )
 
+        proj_dir = getattr(self.project, "project_dir", None)
+        maps_dir = str(Path(proj_dir) / "maps") if proj_dir else None
         self.scene_editor.setEnabled(False)
         self.active_regen_worker = SceneRegenerateWorker(
             base_url=self.settings.modal_api_url,
             request=req,
             api_key=self.settings.api_key,
-            auth_token=self.settings.auth_token
+            auth_token=self.settings.auth_token,
+            maps_dir=maps_dir,
         )
         self.active_regen_worker.regenerate_completed.connect(self._on_single_scene_regenerated)
         self.active_regen_worker.regenerate_failed.connect(self._on_single_scene_regen_failed)
@@ -3137,7 +3166,18 @@ class MainWindow(QMainWindow):
         if idx is not None:
             sc = self.project.state.scenes[idx]
             sc.prompt = resp.prompt
-            sc.visual_subject = resp.visual_subject
+            if resp.visual_subject:
+                sc.visual_subject = resp.visual_subject
+            if getattr(resp, "scene", None):
+                sc.map_spec = resp.scene.map_spec
+                sc.map_video_path = resp.scene.map_video_path
+                sc.stickadox_spec = resp.scene.stickadox_spec
+                sc.stickadox_video_path = resp.scene.stickadox_video_path
+                sc.motion_spec = resp.scene.motion_spec
+                sc.motion_video_path = resp.scene.motion_video_path
+                sc.overlay_specs = resp.scene.overlay_specs
+                sc.overlay_video_path = resp.scene.overlay_video_path
+                sc.generation_status = resp.scene.generation_status
             sc.is_validated = True
             self.scene_editor.load_scene(sc)
             self._refresh_scenes_ui(self.project.state.scenes)
@@ -3278,7 +3318,10 @@ class MainWindow(QMainWindow):
         if "qwen3-30b" in target_model.lower():
             target_model = "qwen/qwen3.8-27b"
 
-        ar_val = getattr(self.project.config.aspect_ratio, "value", str(self.project.config.aspect_ratio))
+        ar_val = (
+            (self.top_aspect_combo.currentData() if hasattr(self, "top_aspect_combo") else None)
+            or self.project.config.video_settings.aspect_ratio.value
+        )
         req = SceneRegenerateRequest(
             scene=scene,
             story_summary=getattr(self.project.state, "story_raw_text", "")[:800],

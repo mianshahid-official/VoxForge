@@ -267,12 +267,22 @@ class SettingsProfilesPage(QWidget):
         m_lbl.setFixedWidth(110)
         m_lbl.setStyleSheet("color: #E0E0E0; font-size: 12px; font-weight: 600;")
         self.model_combo = PBComboBox()
-        models = [
-            ("qwen/qwen3.8-27b", "qwen/qwen3.8-27b (Fast, High Quality — Recommended)"),
-            ("llama-3.3-70b-versatile", "llama-3.3-70b-versatile (Meta Llama 3.3 70B)"),
-            ("llama-3.1-8b-instant", "llama-3.1-8b-instant (Fastest 8B Model)"),
-            ("mixtral-8x7b-32768", "mixtral-8x7b-32768 (Mistral MoE 32k Context)"),
-        ]
+        models = []
+        models_json = Path(__file__).resolve().parent.parent.parent.parent / "config" / "models.json"
+        if models_json.exists():
+            try:
+                cfg_m = json.loads(models_json.read_text(encoding="utf-8"))
+                for m_item in cfg_m.get("models", []):
+                    if isinstance(m_item, dict) and m_item.get("name"):
+                        models.append((m_item["name"], m_item.get("display_name") or m_item["name"]))
+            except Exception:
+                models = []
+        if not models:
+            models = [
+                ("qwen/qwen3.8-27b", "Qwen 3.8 27B (Groq Accelerated)"),
+                ("openai/gpt-oss-120b", "GPT-OSS 120B (Groq)"),
+                ("openai/gpt-oss-20b", "GPT-OSS 20B (Fast)"),
+            ]
         for mid, mlabel in models:
             self.model_combo.addItem(mlabel, mid)
 

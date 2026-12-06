@@ -88,6 +88,8 @@ class VisualScene(BaseModel):
     motion_video_path: Optional[str] = Field(default=None, description="Absolute path to rendered motion graphic .mp4 on disk")
     stickadox_spec: Optional[Dict[str, Any]] = Field(default=None, description="Structured Stickadox vector animation spec")
     stickadox_video_path: Optional[str] = Field(default=None, description="Absolute path to rendered Stickadox animation .mp4 on disk")
+    overlay_specs: List[Dict[str, Any]] = Field(default_factory=list, description="Layered alpha-overlay specs composited over base image or map")
+    overlay_video_path: Optional[str] = Field(default=None, description="Absolute path to rendered transparent overlay .webm/.mov on disk")
     continuity_tags: List[str] = Field(default_factory=list, description="Referenced recurring character/location/object tags")
     source_narrative_beat_ids: List[str] = Field(default_factory=list, description="IDs of source narrative beats")
     source_visual_beat_ids: List[str] = Field(default_factory=list, description="IDs of source visual beats")

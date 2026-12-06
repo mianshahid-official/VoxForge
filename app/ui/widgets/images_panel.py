@@ -755,7 +755,7 @@ class ImagesPanel(QWidget):
             except Exception:
                 pass
         elif self.scenes:
-            prompts_count = sum(1 for s in self.scenes if not s.is_map_scene)
+            prompts_count = sum(1 for s in self.scenes if s.needs_image_prompt)
 
         if prompts_count > 100:
             self._open_multi_account_hub()
@@ -1274,7 +1274,7 @@ class ImagesPanel(QWidget):
         if not self.image_files:
             # Try one last scan before giving up
             self._scan_images()
-        has_maps = any(sc.is_map_scene for sc in (self.scenes or []))
+        has_maps = any(sc.is_map_scene or sc.is_stickadox_scene or sc.is_motion_scene for sc in (self.scenes or []))
         if not self.image_files and not has_maps:
             QMessageBox.warning(
                 self,
@@ -1354,6 +1354,12 @@ class ImagesPanel(QWidget):
                     new_s.visual_modality = getattr(old_s, "visual_modality", "cinematic_scene")
                     new_s.map_spec = getattr(old_s, "map_spec", None)
                     new_s.map_video_path = getattr(old_s, "map_video_path", None)
+                    new_s.stickadox_spec = getattr(old_s, "stickadox_spec", None)
+                    new_s.stickadox_video_path = getattr(old_s, "stickadox_video_path", None)
+                    new_s.motion_spec = getattr(old_s, "motion_spec", None)
+                    new_s.motion_video_path = getattr(old_s, "motion_video_path", None)
+                    new_s.overlay_specs = getattr(old_s, "overlay_specs", [])
+                    new_s.overlay_video_path = getattr(old_s, "overlay_video_path", None)
                     new_s.is_approved = getattr(old_s, "is_approved", False)
                 existing_scenes = realigned
 
@@ -1416,13 +1422,28 @@ class ImagesPanel(QWidget):
                 thumb_lbl.setText("🗺 MAP")
                 thumb_lbl.setStyleSheet("color: #E53935; font-weight: bold; font-size: 10px; background: #1A1414; border-radius: 4px;")
                 fname = f"🗺 {Path(sc.map_video_path).name}"
+            elif sc.stickadox_video_path and Path(sc.stickadox_video_path).exists():
+                thumb_lbl.setText("🎬 STK")
+                thumb_lbl.setStyleSheet("color: #F59E0B; font-weight: bold; font-size: 10px; background: #1A1712; border-radius: 4px;")
+                fname = f"🎬 {Path(sc.stickadox_video_path).name}"
+            elif sc.motion_video_path and Path(sc.motion_video_path).exists():
+                thumb_lbl.setText("📊 MOT")
+                thumb_lbl.setStyleSheet("color: #38BDF8; font-weight: bold; font-size: 10px; background: #121820; border-radius: 4px;")
+                fname = f"📊 {Path(sc.motion_video_path).name}"
             elif sc.image_path and Path(sc.image_path).exists():
                 pix = QPixmap(sc.image_path)
                 if not pix.isNull():
                     thumb_lbl.setPixmap(pix.scaled(50, 45, Qt.KeepAspectRatio, Qt.SmoothTransformation))
                 fname = Path(sc.image_path).name
             else:
-                fname = "🗺 Pending Map" if sc.is_map_scene else "N/A"
+                if sc.is_map_scene:
+                    fname = "🗺 Pending Map"
+                elif sc.is_stickadox_scene:
+                    fname = "🎬 Pending Stickadox"
+                elif sc.is_motion_scene:
+                    fname = "📊 Pending Graphic"
+                else:
+                    fname = "N/A"
             self.table.setCellWidget(s_idx, 1, thumb_lbl)
             self.table.setItem(s_idx, 2, QTableWidgetItem(fname))
 
@@ -1441,9 +1462,10 @@ class ImagesPanel(QWidget):
     def _on_table_double_clicked(self, row: int, _col: int):
         if 0 <= row < len(self.scenes):
             sc = self.scenes[row]
-            if sc.map_video_path and Path(sc.map_video_path).exists():
+            vid_p = sc.rendered_video_path
+            if vid_p and Path(vid_p).exists():
                 import os
-                os.startfile(sc.map_video_path)
+                os.startfile(vid_p)
             elif sc.image_path and Path(sc.image_path).exists():
                 import os
                 os.startfile(sc.image_path)
@@ -1463,7 +1485,7 @@ class ImagesPanel(QWidget):
         if not MapEngine.is_available():
             QMessageBox.warning(self, "MapEngine Unavailable", "Node.js, FFmpeg, or app/engines/mapcast is missing.")
             return
-        maps_dir = (Path(self._project_dir) / "maps") if self._project_dir else Path("projects/maps_cache")
+        maps_dir = (Path(self._project_dir) / "maps") if self._project_dir else Path("projects/_cache/maps")
         self.render_maps_btn.setEnabled(False)
         self.sync_progress.setVisible(True)
         self.sync_progress.setRange(0, len(pending))

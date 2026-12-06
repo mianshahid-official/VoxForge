@@ -178,63 +178,167 @@ class Stage3PromptGeneration:
         map_scenes = [s for s in scenes_to_process if s.is_map_scene]
         stick_scenes = [s for s in scenes_to_process if not s.is_map_scene and s.is_stickadox_scene]
         motion_scenes = [s for s in scenes_to_process if s.needs_image_prompt and s.is_motion_scene]
+        overlay_scenes = [s for s in scenes_to_process if getattr(s, "overlay_specs", None)]
         image_scenes = [s for s in scenes_to_process if s.needs_image_prompt]
 
         def _run_map_pipeline():
-            if not map_scenes and not motion_scenes and not stick_scenes:
+            if not map_scenes and not motion_scenes and not stick_scenes and not overlay_scenes:
                 return
             from pathlib import Path
             from app.core.map_engine import MapEngine
             from app.core.motion_engine import MotionGraphicsEngine
             from app.core.stickadox_engine import StickadoxEngine
 
-            target_maps_dir = Path(maps_dir) if maps_dir else Path("projects/maps_cache")
-            target_motion_dir = target_maps_dir.parent / "motion"
-            target_stick_dir = target_maps_dir.parent / "stickadox"
+            if maps_dir:
+                target_maps_dir = Path(maps_dir)
+                target_motion_dir = target_maps_dir.parent / "motion"
+                target_stick_dir = target_maps_dir.parent / "stickadox"
+                target_overlays_dir = target_maps_dir.parent / "overlays"
+            else:
+                target_maps_dir = Path("projects/_cache/maps")
+                target_motion_dir = Path("projects/_cache/motion")
+                target_stick_dir = Path("projects/_cache/stickadox")
+                target_overlays_dir = Path("projects/_cache/overlays")
             w, h = MapEngine.dimensions_for_aspect(aspect_ratio)
             story_ctx = ""
             if story_intelligence and getattr(story_intelligence, "story_bible", None):
                 story_ctx = str(story_intelligence.story_bible.get("logline", "") or "")
             style_label = getattr(style_preset, "name", None) or visual_style_id
-            if map_scenes and engine is not None:
-                for idx, m_sc in enumerate(map_scenes, start=1):
-                    if force_regenerate or not m_sc.map_spec or m_sc.generation_status != "generated":
+            from concurrent.futures import ThreadPoolExecutor
+
+            def _do_maps():
+                if not map_scenes:
+                    return
+                if engine is not None:
+                    pending_maps = [
+                        m_sc for m_sc in map_scenes
+                        if force_regenerate or not m_sc.map_spec or m_sc.generation_status != "generated"
+                    ]
+                    if pending_maps:
                         if progress_callback:
-                            pct = round((idx / max(1, len(map_scenes))) * 25.0, 1)
-                            progress_callback(pct, f"[MAP] Directing map {idx}/{len(map_scenes)} (Scene #{m_sc.scene_id}) via Groq...")
-                        m_sc.map_spec = MapEngine.direct_map_spec_with_llm(
-                            m_sc,
-                            story_context=story_ctx,
-                            style_name=style_label,
-                            engine=engine,
+                            progress_callback(10.0, f"[MAP] Directing {len(pending_maps)} map specs in parallel...")
+                        def _dir_map(m_sc):
+                            m_sc.map_spec = MapEngine.direct_map_spec_with_llm(
+                                m_sc,
+                                story_context=story_ctx,
+                                style_name=style_label,
+                                engine=engine,
+                            )
+                        with ThreadPoolExecutor(max_workers=4) as map_llm_pool:
+                            list(map_llm_pool.map(_dir_map, pending_maps))
+                if MapEngine.is_available():
+                    def _on_map_prog(done_cnt, total_cnt, msg):
+                        if progress_callback:
+                            pct = round(25.0 + (done_cnt / max(1, total_cnt)) * 55.0, 1)
+                            progress_callback(pct, f"[MAP] {msg}")
+
+                    MapEngine.render_all_map_scenes(
+                        map_scenes,
+                        target_maps_dir,
+                        width=w,
+                        height=h,
+                        fps=int(kwargs.get("map_fps", 24)),
+                        force=force_regenerate,
+                        progress_callback=_on_map_prog,
+                    )
+                for m_sc in map_scenes:
+                    eng = (m_sc.map_spec or {}).get("engine", "mapcast").upper()
+                    m_sc.prompt = f"[MAP ANIMATION - {eng}] {m_sc.visual_subject}"
+                    m_sc.is_validated = True
+                    if not m_sc.map_video_path:
+                        m_sc.generation_status = "error" if not MapEngine.is_available() else m_sc.generation_status
+
+            def _run_custom_html_scenes(target_scenes, target_dir, is_stickadox=False):
+                if not target_scenes:
+                    return
+                if engine is not None and MotionGraphicsEngine.is_available():
+                    def _gen_custom(s_sc):
+                        needs_design = (
+                            force_regenerate
+                            or not isinstance(s_sc.motion_spec, dict)
+                            or s_sc.motion_spec.get("kind") != "custom_html"
+                            or s_sc.generation_status != "generated"
                         )
-            if map_scenes and MapEngine.is_available():
-                def _on_map_prog(done_cnt, total_cnt, msg):
+                        if needs_design:
+                            s_sc.motion_spec = MotionGraphicsEngine.direct_custom_html_with_llm(
+                                s_sc,
+                                story_context=story_ctx,
+                                style_id=target_style_id,
+                                engine=engine,
+                                width=w,
+                                height=h,
+                                fps=int(kwargs.get("map_fps", 24)),
+                            )
+                        return s_sc
+
+                    label = "Stickadox" if is_stickadox else "motion"
                     if progress_callback:
-                        pct = round(25.0 + (done_cnt / max(1, total_cnt)) * 55.0, 1)
-                        progress_callback(pct, f"[MAP] {msg}")
+                        progress_callback(10.0, f"[ANIM] Designing {len(target_scenes)} custom HTML/SVG {label} scenes in parallel...")
+                    with ThreadPoolExecutor(max_workers=4) as pool:
+                        list(pool.map(_gen_custom, target_scenes))
 
-                MapEngine.render_all_map_scenes(
-                    map_scenes,
-                    target_maps_dir,
-                    width=w,
-                    height=h,
-                    fps=int(kwargs.get("map_fps", 24)),
-                    force=force_regenerate,
-                    progress_callback=_on_map_prog,
-                )
-            for m_sc in map_scenes:
-                eng = (m_sc.map_spec or {}).get("engine", "mapcast").upper()
-                m_sc.prompt = f"[MAP ANIMATION - {eng}] {m_sc.visual_subject}"
-                m_sc.is_validated = True
-                if not m_sc.map_video_path:
-                    m_sc.generation_status = "error" if not MapEngine.is_available() else m_sc.generation_status
+                    def _on_custom_prog(done_cnt, total_cnt, msg):
+                        if progress_callback:
+                            pct = round(35.0 + (done_cnt / max(1, total_cnt)) * 55.0, 1)
+                            progress_callback(pct, f"[ANIM] {msg}")
 
-            if motion_scenes and MotionGraphicsEngine.is_available():
+                    MotionGraphicsEngine.render_all_motion_scenes(
+                        target_scenes,
+                        target_dir,
+                        width=w,
+                        height=h,
+                        fps=int(kwargs.get("map_fps", 24)),
+                        force=force_regenerate,
+                        progress_callback=_on_custom_prog,
+                    )
+
+                    def _qc_and_repair(s_sc):
+                        if isinstance(s_sc.motion_spec, dict) and s_sc.motion_spec.get("kind") == "custom_html" and s_sc.motion_video_path:
+                            errs = MotionGraphicsEngine.check_rendered_mp4_visual_qc(Path(s_sc.motion_video_path), float(s_sc.duration or 4.0))
+                            if errs:
+                                s_sc.motion_spec = MotionGraphicsEngine.repair_custom_html_with_llm(
+                                    scene=s_sc,
+                                    broken_html=s_sc.motion_spec.get("html", ""),
+                                    errors=errs,
+                                    style_id=target_style_id,
+                                    engine=engine,
+                                    width=w,
+                                    height=h,
+                                    fps=int(kwargs.get("map_fps", 24)),
+                                )
+                                return s_sc
+                        return None
+
+                    with ThreadPoolExecutor(max_workers=4) as qc_pool:
+                        qc_repairs = [r for r in qc_pool.map(_qc_and_repair, target_scenes) if r is not None]
+                    if qc_repairs:
+                        MotionGraphicsEngine.render_all_motion_scenes(
+                            qc_repairs,
+                            target_dir,
+                            width=w,
+                            height=h,
+                            fps=int(kwargs.get("map_fps", 24)),
+                            force=True,
+                            progress_callback=_on_custom_prog,
+                        )
+                    for s_sc in target_scenes:
+                        if is_stickadox:
+                            if s_sc.motion_video_path:
+                                s_sc.stickadox_video_path = s_sc.motion_video_path
+                            s_sc.prompt = f"[CUSTOM ANIMATION] {s_sc.visual_subject}"
+                            s_sc.is_validated = True
+                    return True
+                return False
+
+            def _do_motion():
+                if not (motion_scenes and MotionGraphicsEngine.is_available()):
+                    return
+                if _run_custom_html_scenes(motion_scenes, target_motion_dir, is_stickadox=False):
+                    return
                 def _on_motion_prog(done_cnt, total_cnt, msg):
                     if progress_callback:
-                        pct = round(80.0 + (done_cnt / max(1, total_cnt)) * 20.0, 1)
-                        progress_callback(pct, f"[MAP] {msg}")
+                        pct = round((done_cnt / max(1, total_cnt)) * 40.0, 1)
+                        progress_callback(pct, f"[ANIM] {msg}")
 
                 MotionGraphicsEngine.render_all_motion_scenes(
                     motion_scenes,
@@ -246,13 +350,18 @@ class Stage3PromptGeneration:
                     progress_callback=_on_motion_prog,
                 )
 
-            if stick_scenes:
-                if engine is not None:
+            def _do_stick():
+                if not stick_scenes:
+                    return
+                if _run_custom_html_scenes(stick_scenes, target_stick_dir, is_stickadox=True):
+                    pass
+                elif engine is not None:
+                    recent_stk: List[str] = []
                     for idx, s_sc in enumerate(stick_scenes, start=1):
                         if force_regenerate or not s_sc.stickadox_spec or s_sc.generation_status != "generated":
                             if progress_callback:
                                 pct = round((idx / max(1, len(stick_scenes))) * 40.0, 1)
-                                progress_callback(pct, f"[MAP] Directing Stickadox {idx}/{len(stick_scenes)} (Scene #{s_sc.scene_id})...")
+                                progress_callback(pct, f"[ANIM] Directing Stickadox {idx}/{len(stick_scenes)} (Scene #{s_sc.scene_id})...")
                             s_sc.stickadox_spec = StickadoxEngine.direct_scene_with_llm(
                                 s_sc,
                                 story_context=story_ctx,
@@ -262,12 +371,15 @@ class Stage3PromptGeneration:
                                 height=h,
                                 fps=int(kwargs.get("map_fps", 24)),
                                 narration=kwargs.get("narration"),
+                                recent_templates=recent_stk,
                             )
-                if StickadoxEngine.is_available():
+                        if isinstance(s_sc.stickadox_spec, dict) and s_sc.stickadox_spec.get("template"):
+                            recent_stk.append(str(s_sc.stickadox_spec["template"]))
+                elif StickadoxEngine.is_available():
                     def _on_stk_prog(done_cnt, total_cnt, msg):
                         if progress_callback:
                             pct = round(40.0 + (done_cnt / max(1, total_cnt)) * 60.0, 1)
-                            progress_callback(pct, f"[MAP] {msg}")
+                            progress_callback(pct, f"[ANIM] {msg}")
 
                     StickadoxEngine.render_all_stickadox_scenes(
                         stick_scenes,
@@ -280,12 +392,46 @@ class Stage3PromptGeneration:
                         force=force_regenerate,
                         progress_callback=_on_stk_prog,
                     )
-                for s_sc in stick_scenes:
-                    tpl = (s_sc.stickadox_spec or {}).get("template", "Stickadox")
-                    s_sc.prompt = f"[STICKADOX ANIMATION - {tpl}] {s_sc.visual_subject}"
-                    s_sc.is_validated = True
-                    if not s_sc.stickadox_video_path:
-                        s_sc.generation_status = "error" if not StickadoxEngine.is_available() else s_sc.generation_status
+                    for s_sc in stick_scenes:
+                        tpl = (s_sc.stickadox_spec or {}).get("template", "Stickadox")
+                        s_sc.prompt = f"[STICKADOX ANIMATION - {tpl}] {s_sc.visual_subject}"
+                        s_sc.is_validated = True
+                        if not s_sc.stickadox_video_path:
+                            s_sc.generation_status = "error" if not StickadoxEngine.is_available() else s_sc.generation_status
+
+            def _do_overlays():
+                if not overlay_scenes:
+                    return
+                if MotionGraphicsEngine.is_available():
+                    MotionGraphicsEngine.render_overlay_scenes(
+                        overlay_scenes,
+                        target_overlays_dir,
+                        width=w,
+                        height=h,
+                        fps=int(kwargs.get("map_fps", 24)),
+                        force=force_regenerate,
+                    )
+                if StickadoxEngine.is_available():
+                    StickadoxEngine.render_overlay_scenes(
+                        overlay_scenes,
+                        target_overlays_dir,
+                        width=w,
+                        height=h,
+                        fps=int(kwargs.get("map_fps", 24)),
+                        style_id=target_style_id,
+                        narration=kwargs.get("narration"),
+                        force=force_regenerate,
+                    )
+
+            with ThreadPoolExecutor(max_workers=4) as anim_pool:
+                futs = [
+                    anim_pool.submit(_do_maps),
+                    anim_pool.submit(_do_motion),
+                    anim_pool.submit(_do_stick),
+                    anim_pool.submit(_do_overlays),
+                ]
+                for fut in futs:
+                    fut.result()
 
         def _run_image_pipeline():
             total_to_process = len(image_scenes)
@@ -297,41 +443,67 @@ class Stage3PromptGeneration:
 
             consecutive_empty_batches = 0
             rate_limited_abort = False
-            for b_idx in range(total_batches):
-                batch = image_scenes[b_idx * batch_sz : (b_idx + 1) * batch_sz]
-                batch_num = b_idx + 1
-                pct = round(5.0 + (b_idx / total_batches) * 75.0, 1)
-
+            is_groq_primary = "groq" in type(engine).__name__.lower()
+            if not is_groq_primary and total_batches > 1:
+                from concurrent.futures import ThreadPoolExecutor
                 if progress_callback:
-                    progress_callback(pct, f"[PROMPTS] Generating prompts: batch {batch_num}/{total_batches} ({len(batch)} scenes)...")
+                    progress_callback(10.0, f"[PROMPTS] Generating {total_batches} prompt batches in parallel ({total_to_process} scenes)...")
+                def _run_batch(b_idx):
+                    batch = image_scenes[b_idx * batch_sz : (b_idx + 1) * batch_sz]
+                    cls._generate_batch_with_retry(
+                        engine=engine,
+                        batch=batch,
+                        system_prompt=system_prompt,
+                        style_name=style_name,
+                        style_id=target_style_id,
+                        style_instructions=style_instructions,
+                        aspect_ratio=aspect_ratio,
+                        char_summary=char_summary,
+                        env_summary=env_summary,
+                        props_summary=props_summary,
+                        style_summary=style_summary,
+                        story_context=story_context,
+                        max_retries=1,
+                        raise_on_failure=False,
+                    )
+                with ThreadPoolExecutor(max_workers=3) as img_pool:
+                    list(img_pool.map(_run_batch, range(total_batches)))
+            else:
+                for b_idx in range(total_batches):
+                    batch = image_scenes[b_idx * batch_sz : (b_idx + 1) * batch_sz]
+                    batch_num = b_idx + 1
+                    pct = round(5.0 + (b_idx / total_batches) * 75.0, 1)
 
-                before_ok = sum(1 for s in batch if s.prompt and s.prompt.strip() and not s.prompt.strip().startswith("[Prompt Generation Skipped"))
-                cls._generate_batch_with_retry(
-                    engine=engine,
-                    batch=batch,
-                    system_prompt=system_prompt,
-                    style_name=style_name,
-                    style_id=target_style_id,
-                    style_instructions=style_instructions,
-                    aspect_ratio=aspect_ratio,
-                    char_summary=char_summary,
-                    env_summary=env_summary,
-                    props_summary=props_summary,
-                    style_summary=style_summary,
-                    story_context=story_context,
-                    max_retries=1,
-                    raise_on_failure=False
-                )
-                after_ok = sum(1 for s in batch if s.prompt and s.prompt.strip() and not s.prompt.strip().startswith("[Prompt Generation Skipped"))
-                if after_ok <= before_ok:
-                    consecutive_empty_batches += 1
-                    if consecutive_empty_batches >= 2:
-                        rate_limited_abort = True
-                        if progress_callback:
-                            progress_callback(pct, "[PROMPTS] Groq rate limit exhausted across key pool — stopping cleanly so partial progress is saved.")
-                        break
-                else:
-                    consecutive_empty_batches = 0
+                    if progress_callback:
+                        progress_callback(pct, f"[PROMPTS] Generating prompts: batch {batch_num}/{total_batches} ({len(batch)} scenes)...")
+
+                    before_ok = sum(1 for s in batch if s.prompt and s.prompt.strip() and not s.prompt.strip().startswith("[Prompt Generation Skipped"))
+                    cls._generate_batch_with_retry(
+                        engine=engine,
+                        batch=batch,
+                        system_prompt=system_prompt,
+                        style_name=style_name,
+                        style_id=target_style_id,
+                        style_instructions=style_instructions,
+                        aspect_ratio=aspect_ratio,
+                        char_summary=char_summary,
+                        env_summary=env_summary,
+                        props_summary=props_summary,
+                        style_summary=style_summary,
+                        story_context=story_context,
+                        max_retries=1,
+                        raise_on_failure=False
+                    )
+                    after_ok = sum(1 for s in batch if s.prompt and s.prompt.strip() and not s.prompt.strip().startswith("[Prompt Generation Skipped"))
+                    if after_ok <= before_ok:
+                        consecutive_empty_batches += 1
+                        if consecutive_empty_batches >= 2:
+                            rate_limited_abort = True
+                            if progress_callback:
+                                progress_callback(pct, "[PROMPTS] Groq rate limit exhausted across key pool — stopping cleanly so partial progress is saved.")
+                            break
+                    else:
+                        consecutive_empty_batches = 0
 
             if rate_limited_abort:
                 # Automatic Groq -> Gemini failover with larger batch size (15 scenes/call)
@@ -353,14 +525,11 @@ class Stage3PromptGeneration:
                     ]
                     gem_batch_sz = max(1, min(15, derive_stage3_batch_size(fallback_engine, 15)))
                     gem_total_batches = (len(gem_pending) + gem_batch_sz - 1) // gem_batch_sz
-                    for gb_idx in range(gem_total_batches):
+                    from concurrent.futures import ThreadPoolExecutor
+                    if progress_callback:
+                        progress_callback(25.0, f"[PROMPTS] Groq rate-limited — continuing {gem_total_batches} Gemini batches in parallel...")
+                    def _run_gem_batch(gb_idx):
                         g_batch = gem_pending[gb_idx * gem_batch_sz : (gb_idx + 1) * gem_batch_sz]
-                        g_pct = round(20.0 + ((gb_idx + 1) / max(1, gem_total_batches)) * 65.0, 1)
-                        if progress_callback:
-                            progress_callback(
-                                g_pct,
-                                f"[PROMPTS] Groq rate-limited — continuing via Gemini: batch {gb_idx + 1}/{gem_total_batches} ({len(g_batch)} scenes)...",
-                            )
                         cls._generate_batch_with_retry(
                             engine=fallback_engine,
                             batch=g_batch,
@@ -377,6 +546,8 @@ class Stage3PromptGeneration:
                             max_retries=1,
                             raise_on_failure=False,
                         )
+                    with ThreadPoolExecutor(max_workers=3) as gem_pool:
+                        list(gem_pool.map(_run_gem_batch, range(gem_total_batches)))
                     rate_limited_abort = False
 
             missing_scenes = [] if rate_limited_abort else [s for s in image_scenes if not (s.prompt and s.prompt.strip())]
@@ -406,7 +577,7 @@ class Stage3PromptGeneration:
 
             from backend.inference.engine import MockInferenceEngine
             is_mock_engine = isinstance(engine, MockInferenceEngine) or any(
-                isinstance(v, MockInferenceEngine) for v in vars(engine).values()
+                isinstance(v, MockInferenceEngine) for v in getattr(engine, "__dict__", {}).values()
             )
             if len(image_scenes) > 1 and not kwargs.get("skip_qc") and not is_mock_engine:
                 cls._run_second_pass_qc(
@@ -439,14 +610,14 @@ class Stage3PromptGeneration:
                         f"{', '.join(missing_ids)} after retries. Failing loudly instead of filling a template prompt."
                     )
 
-        if (map_scenes or motion_scenes or stick_scenes) and image_scenes:
+        if (map_scenes or motion_scenes or stick_scenes or overlay_scenes) and image_scenes:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=2) as pool:
                 f_map = pool.submit(_run_map_pipeline)
                 f_img = pool.submit(_run_image_pipeline)
                 f_img.result()
                 f_map.result()
-        elif map_scenes or motion_scenes or stick_scenes:
+        elif map_scenes or motion_scenes or stick_scenes or overlay_scenes:
             _run_map_pipeline()
         elif image_scenes:
             _run_image_pipeline()
@@ -669,10 +840,14 @@ INSTRUCTIONS:
         props = (getattr(story_intelligence, "objects_and_props", None) or []) if story_intelligence else []
 
         for sc in storyboard:
-            if getattr(sc, "is_map_scene", False):
+            if (
+                getattr(sc, "is_map_scene", False)
+                or getattr(sc, "is_stickadox_scene", False)
+                or getattr(sc, "is_motion_scene", False)
+            ):
                 continue
             prompt_txt = (sc.prompt or "").strip()
-            if not prompt_txt or prompt_txt.startswith(("[Prompt Generation Skipped", "[MAP ANIMATION", "[Planned Visual")):
+            if not prompt_txt or prompt_txt.startswith(("[Prompt Generation Skipped", "[MAP ANIMATION", "[STICKADOX ANIMATION", "[Planned Visual")):
                 continue
             toks = cls._content_tokens(prompt_txt)
             reasons: List[str] = []

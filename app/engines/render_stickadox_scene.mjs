@@ -52,35 +52,51 @@ function startDistServer() {
   });
 }
 
-function encodeFramePipe(outPath, fps, width, height, archiveGrade, frameGenerator) {
+function encodeFramePipe(outPath, fps, width, height, archiveGrade, transparent, frameGenerator) {
   return new Promise(async (resolvePromise, reject) => {
     const vfParts = [
       `scale=${width}:${height}:force_original_aspect_ratio=decrease`,
-      `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black`,
-      'format=yuv420p',
+      `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:${transparent ? '0x00000000' : 'black'}`,
+      transparent ? 'format=yuva420p' : 'format=yuv420p',
       'setsar=1',
     ];
     if (archiveGrade) {
-      vfParts.push('eq=saturation=0.55:contrast=1.06,colorbalance=rs=0.05:gs=0.02:bs=-0.05');
+      vfParts.push('vignette=PI/7');
     }
-    const args = [
-      '-y', '-loglevel', 'error',
-      '-f', 'image2pipe',
-      '-vcodec', 'mjpeg',
-      '-framerate', String(fps),
-      '-i', '-',
-      '-vf', vfParts.join(','),
-      '-c:v', 'libx264',
-      '-crf', '19',
-      '-preset', 'veryfast',
-      '-pix_fmt', 'yuv420p',
-      '-movflags', '+faststart',
-      resolve(outPath),
-    ];
+    const args = transparent
+      ? [
+          '-y', '-loglevel', 'error',
+          '-f', 'image2pipe',
+          '-vcodec', 'png',
+          '-framerate', String(fps),
+          '-i', '-',
+          '-vf', vfParts.join(','),
+          '-c:v', 'libvpx-vp9',
+          '-pix_fmt', 'yuva420p',
+          '-b:v', '2M',
+          resolve(outPath),
+        ]
+      : [
+          '-y', '-loglevel', 'error',
+          '-f', 'image2pipe',
+          '-vcodec', 'png',
+          '-framerate', String(fps),
+          '-i', '-',
+          '-vf', vfParts.join(','),
+          '-c:v', 'libx264',
+          '-crf', '19',
+          '-preset', 'veryfast',
+          '-pix_fmt', 'yuv420p',
+          '-movflags', '+faststart',
+          resolve(outPath),
+        ];
 
     const ff = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] });
     let errText = '';
     ff.stderr.on('data', (d) => { errText += d.toString(); });
+    ff.stdin.on('error', (err) => {
+      if (err && err.code !== 'EPIPE') reject(err);
+    });
     ff.on('error', reject);
     ff.on('close', (code) => {
       if (code === 0) resolvePromise();
@@ -140,7 +156,12 @@ async function renderJob(job, page) {
         ...(spec.hudConfig ? { hudConfig: spec.hudConfig } : {}),
         ...(spec.povConfig ? { povConfig: spec.povConfig } : {}),
         ...(spec.splitConfig ? { splitConfig: spec.splitConfig } : {}),
+        ...(spec.countdownValue !== undefined && spec.countdownValue !== null ? { countdownValue: spec.countdownValue } : {}),
+        ...(spec.countdownTimeline ? { countdownTimeline: spec.countdownTimeline } : {}),
         ...(spec.tracks ? { tracks: spec.tracks } : {}),
+        ...(spec.wordTimings ? { wordTimings: spec.wordTimings } : {}),
+        ...(spec.transparent ? { transparent: Boolean(spec.transparent) } : {}),
+        ...(archiveGrade ? { archiveGrade: true } : {}),
       },
     ],
   };
@@ -149,12 +170,13 @@ async function renderJob(job, page) {
     window.__SET_EPISODE__(ep);
   }, episode);
 
+  const transparent = Boolean(spec.transparent);
   const totalFrames = Math.max(1, Math.round(dur * fps));
-  await encodeFramePipe(outPath, fps, w, h, archiveGrade, async (writeFrame) => {
+  await encodeFramePipe(outPath, fps, w, h, archiveGrade, transparent, async (writeFrame) => {
     for (let f = 0; f < totalFrames; f++) {
       const t = f / fps;
       await page.evaluate((ts) => window.__hf.seek(ts), t);
-      const buf = await page.screenshot({ type: 'jpeg', quality: 90 });
+      const buf = await page.screenshot({ type: 'png', omitBackground: transparent });
       await writeFrame(buf);
     }
   });
@@ -175,7 +197,11 @@ async function main() {
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage();
+    page.on('pageerror', (err) => {
+      throw new Error(`Stickadox page runtime error: ${err?.message || err}`);
+    });
     await page.goto(`http://127.0.0.1:${srv.port}/render.html`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.evaluate(() => document.fonts ? document.fonts.ready : Promise.resolve()).catch(() => {});
     await page.waitForFunction(() => Boolean(window.__SET_EPISODE__ && window.__hf), { timeout: 15000 });
 
     for (const job of jobs) {

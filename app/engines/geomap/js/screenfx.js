@@ -47,6 +47,7 @@ function strength(L, tm) {
   const D = Math.max(0.1, +L.duration || 1);
   if (L.style.look === 'flash') return a * Math.exp(-tm.tau * (6 / D)) * clamp(tm.tau / 0.03, 0, 1);
   if (L.style.look === 'focus') return a * (1 - ease(tm.tau / D));
+  if (L.style.look === 'oldfilm' || L.style.instant) return a;
   return a * clamp(tm.tau / 0.3, 0, 1) * tm.alpha;
 }
 const effects = (sc) => (sc.layers || []).filter((L) => L.kind === 'effect' && !L.hidden);
