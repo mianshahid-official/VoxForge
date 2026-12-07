@@ -459,8 +459,8 @@ class VideoRenderer:
             current_v = "[0:v]"
             filter_chains = []
 
-            # #7 Global Cohesion Pass (subtle shared 16mm grain + vignette across all clips)
-            filter_chains.append(f"{current_v}noise=alls=4:allf=t+u[v_grain]")
+            # #7 Global Cohesion Pass (light 16mm grain to preserve texture without inflating H.264 bitrate)
+            filter_chains.append(f"{current_v}noise=alls=2:allf=t[v_grain]")
             current_v = "[v_grain]"
 
             # Overlays
@@ -516,9 +516,9 @@ class VideoRenderer:
 
             use_nvenc = os.environ.get("VOXFORGE_USE_NVENC") == "1"
             final_v_enc = (
-                ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "20", "-b:v", "0"]
+                ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "24", "-maxrate", "4M", "-bufsize", "8M"]
                 if use_nvenc
-                else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]
+                else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"]
             )
             final_cmd.extend([
                 *final_v_enc,

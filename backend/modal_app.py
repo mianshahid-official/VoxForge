@@ -97,6 +97,21 @@ voxforge_image = (
 
 projects_volume = modal.Volume.from_name("voxforge-projects", create_if_missing=True)
 voxforge_secret = modal.Secret.from_name("voxforge-env")
+status_dict = modal.Dict.from_name("voxforge-status", create_if_missing=True)
+
+
+def _set_status(project_id: str, phase: str, message: str, done: int = 0, total: int = 0) -> None:
+    try:
+        import time as _t
+        status_dict[project_id] = {
+            "phase": phase,
+            "message": message,
+            "done": done,
+            "total": total,
+            "ts": round(_t.time(), 2),
+        }
+    except Exception:
+        pass
 
 app = modal.App(
     name=APP_NAME,
@@ -226,6 +241,7 @@ def prepare_project_cloud(
     )
 
     print(f"[STAGE 1] Running Story Intelligence ({len(script_text)} chars)...", flush=True)
+    _set_status(project_id, "stage1", f"Running Story Intelligence ({len(script_text)} chars)...")
     story_intel = Stage1StoryIntelligence.execute(
         story_text=script_text,
         subject_preset=subject_preset,
@@ -234,6 +250,7 @@ def prepare_project_cloud(
     )
 
     print(f"[STAGE 2] Running Visual Storyboard (animation_ratio={animation_ratio})...", flush=True)
+    _set_status(project_id, "stage2", f"Running Visual Storyboard (ratio={animation_ratio})...")
     scenes = Stage2VisualStoryboard.execute(
         story_intelligence=story_intel,
         narration=narration,
@@ -250,6 +267,11 @@ def prepare_project_cloud(
     print(
         f"[STAGE 3] Total={len(scenes)} | Maps={len(map_scenes)} | Stickadox={len(stick_scenes)} | Motion={len(motion_scenes)}",
         flush=True,
+    )
+    _set_status(
+        project_id,
+        "stage3_llm",
+        f"Generating image prompts & designing {len(map_scenes)} maps + {len(stick_scenes)+len(motion_scenes)} animations...",
     )
 
     story_ctx = str(getattr(story_intel, "story_bible", {}).get("logline", "") or "")
@@ -311,11 +333,16 @@ def prepare_project_cloud(
         jobs.append({"kind": "motion", "scene": sc.model_dump(), "output_dir": str(motion_dir), "width": 1280, "height": 720, "fps": 24})
 
     print(f"[MODAL FAN-OUT] Rendering {len(jobs)} animated clips across up to 30 CPU workers...", flush=True)
+    _set_status(project_id, "animations", f"Rendering {len(jobs)} animations across up to 30 CPU workers...", 0, len(jobs))
     rendered_map: Dict[str, str] = {}
     if jobs:
+        done_anim = 0
         for res in render_scene_worker.map(jobs):
+            done_anim += 1
             if res.get("output"):
                 rendered_map[f"{res['kind']}:{res['scene_id']}"] = res["output"]
+            if done_anim % 5 == 0 or done_anim == len(jobs):
+                _set_status(project_id, "animations", f"Rendered {done_anim}/{len(jobs)} animations", done_anim, len(jobs))
 
     for sc in map_scenes:
         sc.map_video_path = rendered_map.get(f"map:{sc.scene_id}") or str(maps_dir / f"scene_{sc.scene_id}.mp4")
@@ -348,6 +375,7 @@ def prepare_project_cloud(
     (proj_dir / "timeline.json").write_text(json.dumps(timeline_payload, indent=2), encoding="utf-8")
     projects_volume.commit()
 
+    _set_status(project_id, "prompts_ready", f"Prompts ready ({still_count} still prompts, {len(jobs)} animations)", len(jobs), len(jobs))
     prompts_url = f"{PUBLIC_BASE_URL}/api/v1/cloud-files/{project_id}/image_prompts_only.txt"
     return {
         "project_id": project_id,
@@ -426,6 +454,7 @@ def render_chunk_l4(chunk_job: Dict[str, Any]) -> Dict[str, Any]:
     def _on_prog(pct, msg):
         if int(pct) % 20 == 0 or pct >= 99:
             print(f"[L4 CHUNK {chunk_idx} {pct:5.1f}%] {msg}", flush=True)
+            _set_status(Path(chunk_job["proj_dir"]).name, "l4_render", f"L4 Chunk {chunk_idx + 1}: {pct:.0f}% - {msg}", int(pct), 100)
 
     VideoRenderer.render_video_sync(
         scenes=scenes,
@@ -531,9 +560,11 @@ def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip")
         )
 
     print(f"[L4 FAN-OUT] Rendering {len(scenes)} scenes across {len(chunk_jobs)} parallel L4 GPU workers...", flush=True)
+    _set_status(project_id, "l4_render", f"Rendering {len(scenes)} scenes across {len(chunk_jobs)} parallel L4 GPUs...", 0, 100)
     chunk_results = sorted(list(render_chunk_l4.map(chunk_jobs)), key=lambda r: r["chunk_idx"])
 
     projects_volume.reload()
+    _set_status(project_id, "concat", "Concatenating 4 L4 chunks into final_video.mp4...", 95, 100)
     concat_txt = proj_dir / "chunks" / "concat_chunks.txt"
     with open(concat_txt, "w", encoding="utf-8") as f:
         for cr in chunk_results:
@@ -551,6 +582,7 @@ def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip")
     )
     projects_volume.commit()
 
+    _set_status(project_id, "done", f"final_video.mp4 ready ({round(out_mp4.stat().st_size / (1024 * 1024), 2)} MB)", 100, 100)
     video_url = f"{PUBLIC_BASE_URL}/api/v1/cloud-files/{project_id}/final_video.mp4"
     return {
         "project_id": project_id,

@@ -1,10 +1,10 @@
 """
 Interactive Modal Cloud Runner for VoxForge Studio (joybenny444).
 1. Takes a folder with audio + speech.json + script.txt
-2. Runs Stage 1-3 + parallel CPU map/motion/Stickadox workers on Modal
+2. Runs Stage 1-3 + up to 30 parallel CPU map/motion/Stickadox workers on Modal (with live progress + timestamps)
 3. Saves & prints the download link for image_prompts_only.txt
 4. Waits for you to provide the images .zip (or folder with .zip/images)
-5. Uploads images, renders final_video.mp4 on Modal T4 GPU, and gives you the download link + local copy
+5. Uploads images, renders final_video.mp4 across 4 parallel Modal L4 GPUs (h264_nvenc), and downloads with live progress
 """
 from __future__ import annotations
 
@@ -12,13 +12,25 @@ import os
 import re
 import sys
 import tempfile
+import time
+import warnings
 import zipfile
 from datetime import datetime
 from pathlib import Path
 
+warnings.filterwarnings("ignore", category=DeprecationWarning, module=r"modal.*")
 os.environ["MODAL_PROFILE"] = "joybenny444"
 
 import modal
+
+_START_TS = time.monotonic()
+
+
+def log(msg: str) -> None:
+    now = datetime.now().strftime("%H:%M:%S")
+    elapsed = int(time.monotonic() - _START_TS)
+    mm, ss = divmod(elapsed, 60)
+    print(f"[{now} | +{mm:02d}:{ss:02d}] {msg}", flush=True)
 
 
 def _clean_path(raw: str) -> Path:
@@ -69,6 +81,44 @@ def _resolve_images_zip(target: Path) -> tuple[Path, bool]:
     raise FileNotFoundError(f"No .zip or image files found at: {target}")
 
 
+def _wait_with_live_progress(call, project_id: str, status_dict) -> dict:
+    last_msg = ""
+    while True:
+        try:
+            st = status_dict.get(project_id)
+            if isinstance(st, dict):
+                msg = f"[{st.get('phase', 'work').upper()}] {st.get('message', '')}"
+                if msg != last_msg:
+                    log(msg)
+                    last_msg = msg
+        except Exception:
+            pass
+        try:
+            return call.get(timeout=3)
+        except TimeoutError:
+            continue
+
+
+def _download_with_progress(vol, remote_path: str, out_local: Path, expected_mb: float) -> None:
+    t0 = time.monotonic()
+    downloaded = 0
+    last_print = 0.0
+    total_bytes = max(1, int(expected_mb * 1024 * 1024))
+    with open(out_local, "wb") as f:
+        for chunk in vol.read_file(remote_path):
+            f.write(chunk)
+            downloaded += len(chunk)
+            now = time.monotonic()
+            if now - last_print >= 2.0:
+                mb_done = downloaded / (1024 * 1024)
+                pct = min(99.9, (downloaded / total_bytes) * 100.0)
+                speed = mb_done / max(0.1, now - t0)
+                log(f"[DOWNLOAD] {mb_done:.1f} / {expected_mb:.1f} MB ({pct:.1f}%) — {speed:.2f} MB/s")
+                last_print = now
+    mb_final = downloaded / (1024 * 1024)
+    log(f"[DOWNLOAD] Complete: {mb_final:.2f} MB saved to {out_local}")
+
+
 def main():
     import argparse
 
@@ -82,41 +132,41 @@ def main():
 
     print("============================================================")
     print("   VOXFORGE STUDIO - MODAL CLOUD RUNNER (joybenny444)")
-    print("============================================================\n")
+    print("============================================================\n", flush=True)
 
     vol = modal.Volume.from_name("voxforge-projects", create_if_missing=True)
+    status_dict = modal.Dict.from_name("voxforge-status", create_if_missing=True)
 
     if args.render_only:
         project_id, raw_imgs = args.render_only
         folder = _clean_path(args.folder) if args.folder else Path.cwd()
         zip_path, is_tmp = _resolve_images_zip(_clean_path(raw_imgs))
         try:
-            print(f"[3/4] Uploading {zip_path.name} to Modal Volume ({project_id})...")
+            log(f"[3/4] Uploading {zip_path.name} to Modal Volume ({project_id})...")
             with vol.batch_upload(force=True) as batch:
                 batch.put_file(str(zip_path), f"{project_id}/images.zip")
+            log("[3/4] Images upload complete.")
         finally:
             if is_tmp and zip_path.exists():
                 zip_path.unlink(missing_ok=True)
-        print("[4/4] Rendering final_video.mp4 across 4 parallel Modal L4 GPUs (h264_nvenc)...")
+        log("[4/4] Launching 4 parallel Modal L4 GPUs (h264_nvenc)...")
         render_fn = modal.Function.from_name("voxforge-studio", "render_final_video_gpu")
-        render_res = render_fn.remote(project_id=project_id, images_zip_name="images.zip")
+        render_call = render_fn.spawn(project_id=project_id, images_zip_name="images.zip")
+        render_res = _wait_with_live_progress(render_call, project_id, status_dict)
         out_local = folder / "final_video.mp4"
-        print(f"Downloading final_video.mp4 ({render_res['size_mb']} MB) to {out_local}...")
-        with open(out_local, "wb") as f:
-            for chunk in vol.read_file(f"{project_id}/final_video.mp4"):
-                f.write(chunk)
-        print(f"\n[VIDEO COMPLETE] Local: {out_local} | URL: {render_res['video_url']}")
+        _download_with_progress(vol, f"{project_id}/final_video.mp4", out_local, float(render_res["size_mb"]))
+        log(f"[VIDEO COMPLETE] Local: {out_local} | URL: {render_res['video_url']}")
         return
 
     raw_folder = args.folder or input("Enter folder path (audio + speech.json + script.txt): ")
     folder = _clean_path(raw_folder)
     if not folder.is_dir():
-        print(f"[ERROR] Folder not found: {folder}")
+        log(f"[ERROR] Folder not found: {folder}")
         sys.exit(1)
 
     audio_path, speech_json_path, script_path = _find_input_files(folder)
     if not audio_path or not speech_json_path or not script_path:
-        print(f"[ERROR] Missing required files in {folder}:")
+        log(f"[ERROR] Missing required files in {folder}:")
         print(f"  Audio:       {audio_path}")
         print(f"  speech.json: {speech_json_path}")
         print(f"  script.txt:  {script_path}")
@@ -136,15 +186,16 @@ def main():
 
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", folder.name).strip("_")[:36] or "project"
     project_id = f"{slug}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    print(f"\n[1/4] Project ID: {project_id}")
-    print(f"      Uploading {audio_path.name} to Modal Volume...")
+    log(f"[1/4] Project ID: {project_id}")
+    log(f"[1/4] Uploading {audio_path.name} to Modal Volume...")
 
     with vol.batch_upload(force=True) as batch:
         batch.put_file(str(audio_path), f"{project_id}/{audio_path.name}")
+    log(f"[1/4] Uploaded {audio_path.name}.")
 
-    print("[2/4] Running Stage 1-3 + up to 30 parallel CPU workers on Modal...")
+    log("[2/4] Launching Stage 1-3 + up to 30 parallel CPU workers on Modal...")
     prepare_fn = modal.Function.from_name("voxforge-studio", "prepare_project_cloud")
-    res = prepare_fn.remote(
+    prep_call = prepare_fn.spawn(
         project_id=project_id,
         script_text=script_path.read_text(encoding="utf-8"),
         speech_json_text=speech_json_path.read_text(encoding="utf-8"),
@@ -152,18 +203,19 @@ def main():
         style_id=style_id,
         animation_ratio=animation_ratio,
     )
+    res = _wait_with_live_progress(prep_call, project_id, status_dict)
 
     local_prompts = folder / "image_prompts_only.txt"
     local_prompts.write_text(res["prompts_text"], encoding="utf-8")
 
     print("\n============================================================")
-    print("  [PROMPTS READY]")
+    log("[PROMPTS READY]")
     print(f"  Project ID:    {project_id}")
     print(f"  Total Scenes:  {res['total_scenes']} | Still Prompts: {res['still_image_scenes']}")
     print(f"  Animations:    {res['map_videos']} maps, {res['stickadox_videos']} stickadox, {res['motion_videos']} motion")
     print(f"  Saved locally: {local_prompts}")
     print(f"  Download URL:  {res['prompts_url']}")
-    print("============================================================\n")
+    print("============================================================\n", flush=True)
 
     if args.prepare_only:
         return
@@ -174,32 +226,31 @@ def main():
             zip_path, is_tmp = _resolve_images_zip(_clean_path(raw_imgs))
             break
         except Exception as exc:
-            print(f"[WARN] {exc}. Try again.\n")
+            log(f"[WARN] {exc}. Try again.")
 
     try:
-        print(f"\n[3/4] Uploading {zip_path.name} to Modal Volume...")
+        log(f"[3/4] Uploading {zip_path.name} to Modal Volume...")
         with vol.batch_upload(force=True) as batch:
             batch.put_file(str(zip_path), f"{project_id}/images.zip")
+        log("[3/4] Images upload complete.")
     finally:
         if is_tmp and zip_path.exists():
             zip_path.unlink(missing_ok=True)
 
-    print("[4/4] Rendering final_video.mp4 on Modal T4 GPU (h264_nvenc)...")
+    log("[4/4] Launching 4 parallel Modal L4 GPUs (h264_nvenc)...")
     render_fn = modal.Function.from_name("voxforge-studio", "render_final_video_gpu")
-    render_res = render_fn.remote(project_id=project_id, images_zip_name="images.zip")
+    render_call = render_fn.spawn(project_id=project_id, images_zip_name="images.zip")
+    render_res = _wait_with_live_progress(render_call, project_id, status_dict)
 
     out_local = folder / "final_video.mp4"
-    print(f"Downloading final_video.mp4 ({render_res['size_mb']} MB) to {out_local}...")
-    with open(out_local, "wb") as f:
-        for chunk in vol.read_file(f"{project_id}/final_video.mp4"):
-            f.write(chunk)
+    _download_with_progress(vol, f"{project_id}/final_video.mp4", out_local, float(render_res["size_mb"]))
 
     print("\n============================================================")
-    print("  [VIDEO COMPLETE]")
+    log("[VIDEO COMPLETE]")
     print(f"  Local File:   {out_local}")
     print(f"  Download URL: {render_res['video_url']}")
     print(f"  Size:         {render_res['size_mb']} MB | Images bound: {render_res['images_bound']}")
-    print("============================================================\n")
+    print("============================================================\n", flush=True)
 
 
 if __name__ == "__main__":

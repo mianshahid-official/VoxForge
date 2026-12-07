@@ -11,6 +11,6 @@ if exist ".venv\Scripts\python.exe" (
     set "PY_EXE=venv\Scripts\python.exe"
 )
 
-"%PY_EXE%" -u "scripts\modal_run.py" %*
+"%PY_EXE%" -W "ignore::DeprecationWarning:modal" -u "scripts\modal_run.py" %*
 echo.
 pause
