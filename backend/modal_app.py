@@ -497,6 +497,7 @@ def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip")
     if zip_path.is_file():
         with zipfile.ZipFile(zip_path, "r") as zf:
             zf.extractall(images_dir)
+        projects_volume.commit()
 
     img_files = sorted(
         [p for p in images_dir.rglob("*") if p.is_file() and p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")],
