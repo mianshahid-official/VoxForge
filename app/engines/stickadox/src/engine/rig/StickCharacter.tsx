@@ -29,6 +29,14 @@ export interface PresetStyle {
   alienDiamond?: boolean;
   tieColor?: string;
   glasses?: boolean;
+  glassesColor?: string;
+  roundGlasses?: boolean;
+  waistcoatColor?: string;
+  brassButtons?: boolean;
+  scarfColor?: string;
+  hairPart?: boolean;
+  scroll?: boolean;
+  quill?: boolean;
 }
 
 export const PRESET_STYLES: Record<CharacterPreset, PresetStyle> = {
@@ -111,6 +119,19 @@ export const PRESET_STYLES: Record<CharacterPreset, PresetStyle> = {
     far: '#5A3B78',
     bun: true,
     dress: true,
+  },
+  scholar_historian: {
+    primary: '#223b5c',
+    far: '#16263d',
+    waistcoatColor: '#f0e6d2',
+    brassButtons: true,
+    scarfColor: '#9e2634',
+    hairPart: true,
+    glasses: true,
+    glassesColor: '#c99b2e',
+    roundGlasses: true,
+    scroll: true,
+    quill: true,
   },
 };
 
@@ -545,6 +566,14 @@ export const StickCharacter: React.FC<StickCharacterProps> = ({
         rx={5.5}
         fill={farLimbColor}
       />
+      {/* Far Arm (behind torso) */}
+      {style.scroll && !backgroundOnly && (
+        <g transform={`translate(${farHand.x}, ${farHand.y}) rotate(${-14 + Math.sin(localT * 2.1) * 4})`}>
+          <rect x={-10} y={-22} width={14} height={36} rx={5} fill="#efe3c6" stroke="#8b6f47" strokeWidth={1.6} />
+          <ellipse cx={-3} cy={-22} rx={7} ry={3} fill="#d7c39a" stroke="#8b6f47" strokeWidth={1.2} />
+          <rect x={-10} y={-6} width={14} height={4.5} fill="#9e2634" />
+        </g>
+      )}
       <path
         d={`M ${shoulder.x - 4} ${shoulder.y + 4} L ${farElbow.x} ${farElbow.y} L ${farHand.x} ${farHand.y}`}
         fill="none"
@@ -628,6 +657,31 @@ export const StickCharacter: React.FC<StickCharacterProps> = ({
         <polygon points="2,-18 7,4 2,34 -3,4" fill={style.tieColor} opacity={0.95} />
       )}
 
+      {/* Historian waistcoat, brass buttons & swaying burgundy scarf */}
+      {style.waistcoatColor && (
+        <polygon points="-9,-20 9,-20 11,48 -11,48" fill={style.waistcoatColor} opacity={0.96} />
+      )}
+      {style.brassButtons && (
+        <g fill="#c99b2e">
+          <circle cx={0} cy={-2} r={2.8} />
+          <circle cx={0} cy={14} r={2.8} />
+          <circle cx={0} cy={30} r={2.8} />
+        </g>
+      )}
+      {style.scarfColor && (
+        <g>
+          <path
+            d={`M -20 -20 Q 0 -10 20 -20 L 18 -9 Q 0 1 -18 -9 Z`}
+            fill={style.scarfColor}
+          />
+          <path
+            d={`M 6 -12 Q ${12 + Math.sin(localT * 3.2) * 6} ${12} ${16 + Math.sin(localT * 3.2) * 11} ${36} L ${6 + Math.sin(localT * 3.2) * 9} ${38} Q ${4 + Math.sin(localT * 3.2) * 5} ${16} -2 -10 Z`}
+            fill={style.scarfColor}
+            opacity={0.95}
+          />
+        </g>
+      )}
+
       {/* Life Ring around waist */}
       {placement.lifeRing && (
         <g transform={`translate(0, ${hip.y - 16})`}>
@@ -684,6 +738,14 @@ export const StickCharacter: React.FC<StickCharacterProps> = ({
         </g>
       )}
 
+      {/* White feather quill in front gesturing hand */}
+      {style.quill && !backgroundOnly && (
+        <g transform={`translate(${nearHand.x}, ${nearHand.y}) rotate(${-28 + Math.sin(localT * 2.8) * 7})`}>
+          <path d="M 0 2 Q 6 -18 22 -42 Q 16 -14 0 2 Z" fill="#f7f4ec" stroke="#c8bfa8" strokeWidth={1.2} />
+          <line x1={-4} y1={8} x2={20} y2={-38} stroke="#6b563b" strokeWidth={1.8} strokeLinecap="round" />
+        </g>
+      )}
+
       {/* Near Arm (15px) + Rim Light */}
       <path
         d={`M ${shoulder.x + 4} ${shoulder.y + 4} L ${nearElbow.x} ${nearElbow.y} L ${nearHand.x} ${nearHand.y}`}
@@ -715,6 +777,14 @@ export const StickCharacter: React.FC<StickCharacterProps> = ({
         )}
 
         <circle cx={0} cy={headCenter.y} r={headRadius} fill="#0D1017" />
+
+        {/* Neat parted brown hair for scholar_historian */}
+        {style.hairPart && (
+          <path
+            d={`M ${-headRadius + 2} ${headCenter.y - 6} Q ${-headRadius - 2} ${headCenter.y - headRadius - 4} 0 ${headCenter.y - headRadius - 2} Q ${headRadius + 2} ${headCenter.y - headRadius - 4} ${headRadius - 2} ${headCenter.y - 8} Q 14 ${headCenter.y - 26} -4 ${headCenter.y - 18} Q -18 ${headCenter.y - 24} ${-headRadius + 2} ${headCenter.y - 6} Z`}
+            fill="#5a3b26"
+          />
+        )}
 
         {/* Flush Head Rim Light Arc */}
         {rimRight ? (
@@ -816,11 +886,19 @@ export const StickCharacter: React.FC<StickCharacterProps> = ({
 
         {!backgroundOnly && renderEyebrows()}
         {style.glasses && !backgroundOnly && (
-          <g stroke="#DDE3EE" strokeWidth={2.2} fill="none">
-            <rect x={leftEyeX - 9} y={eyeY - 9} width={18} height={15} rx={4} />
-            <rect x={rightEyeX - 9} y={eyeY - 9} width={18} height={15} rx={4} />
-            <line x1={leftEyeX + 9} y1={eyeY - 2} x2={rightEyeX - 9} y2={eyeY - 2} />
-          </g>
+          style.roundGlasses ? (
+            <g stroke={style.glassesColor || '#c99b2e'} strokeWidth={2.4} fill="rgba(255,248,225,0.14)">
+              <circle cx={leftEyeX} cy={eyeY - 1} r={9} />
+              <circle cx={rightEyeX} cy={eyeY - 1} r={9} />
+              <line x1={leftEyeX + 9} y1={eyeY - 1} x2={rightEyeX - 9} y2={eyeY - 1} />
+            </g>
+          ) : (
+            <g stroke={style.glassesColor || '#DDE3EE'} strokeWidth={2.2} fill="none">
+              <rect x={leftEyeX - 9} y={eyeY - 9} width={18} height={15} rx={4} />
+              <rect x={rightEyeX - 9} y={eyeY - 9} width={18} height={15} rx={4} />
+              <line x1={leftEyeX + 9} y1={eyeY - 2} x2={rightEyeX - 9} y2={eyeY - 2} />
+            </g>
+          )
         )}
         {!backgroundOnly && renderMouth()}
 

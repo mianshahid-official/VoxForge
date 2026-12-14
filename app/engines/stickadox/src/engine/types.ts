@@ -24,7 +24,8 @@ export type CharacterPreset =
   | 'teacher_glasses'
   | 'student_casual'
   | 'executive_suit'
-  | 'partner_purple';
+  | 'partner_purple'
+  | 'scholar_historian';
 
 export type CharacterPose =
   | 'idle'

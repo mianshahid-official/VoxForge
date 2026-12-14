@@ -37,7 +37,7 @@ VALID_PRESETS = (
     "protagonist_orange", "soldier_olive", "tommy_khaki", "engineer_blue",
     "scientist_bun", "tech_yellow_cap", "guard_white_cap", "woman_yellow",
     "alien_cyan", "office_coworker", "teacher_glasses", "student_casual",
-    "executive_suit", "partner_purple",
+    "executive_suit", "partner_purple", "scholar_historian",
 )
 VALID_POSES = ("idle", "walk", "run", "swim", "float_back", "crawl", "point", "wave", "sit", "panic")
 VALID_EXPRESSIONS = ("neutral", "happy", "shocked", "terrified", "sad", "angry", "alien")
@@ -303,9 +303,10 @@ class StickadoxEngine:
             tpl = "SideStage"
             env = "boardroom" if "official" in text or "minister" in text or "landlord" in text else "office_desk"
             hud_cfg = None
+            is_hist = any(k in f"{style_id or ''}".lower() for k in ("century_old", "history", "archival"))
             chars = [{
                 "id": "lead_1",
-                "preset": "executive_suit" if ("official" in text or "landlord" in text) else "protagonist_orange",
+                "preset": "scholar_historian" if is_hist else ("executive_suit" if ("official" in text or "landlord" in text) else "protagonist_orange"),
                 "x": 540,
                 "y": 1320,
                 "scale": 1.45,
@@ -387,6 +388,7 @@ class StickadoxEngine:
             f"Valid templates: {', '.join(VALID_TEMPLATES)}\n"
             f"Valid environments: {', '.join(VALID_ENVIRONMENTS)}\n"
             f"Valid character presets: {', '.join(VALID_PRESETS)}\n"
+            "For history/archival projects, ALWAYS prefer 'scholar_historian' as the animated narrator host!\n"
             f"Valid poses: {', '.join(VALID_POSES)}\n"
             f"Valid expressions: {', '.join(VALID_EXPRESSIONS)}\n"
             f"Valid sfxEvents presets: {', '.join(VALID_SFX)}\n"
@@ -483,7 +485,7 @@ class StickadoxEngine:
                             spec["environment"] = "boardroom" if nxt_tpl == "SideStage" else "office_desk"
                             spec["characters"] = [{
                                 "id": "lead_1",
-                                "preset": "executive_suit",
+                                "preset": "scholar_historian" if any(k in f"{style_id or ''}".lower() for k in ("century_old", "history", "archival")) else "executive_suit",
                                 "x": 540,
                                 "y": 1320,
                                 "scale": 1.45,

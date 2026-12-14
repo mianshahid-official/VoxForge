@@ -413,7 +413,9 @@ async function main() {
   const jobs = JSON.parse(await readFile(args[1], 'utf8'));
   const maxWorkers = Math.max(1, Number(process.env.MOTION_RENDER_CONCURRENCY || 6));
   const concurrency = Math.min(maxWorkers, Math.max(1, jobs.length));
-  const browser = await chromium.launch({ headless: true });
+  const launchOpts = { headless: true };
+  if (process.env.PLAYWRIGHT_CHROME_PATH) launchOpts.executablePath = process.env.PLAYWRIGHT_CHROME_PATH;
+  const browser = await chromium.launch(launchOpts);
   try {
     let cursor = 0;
     const worker = async () => {

@@ -193,10 +193,12 @@ async function renderWithGeomap(spec, rawOut, sharedBrowser, sharedPort) {
         s.layers.push(nb);
       }
 
-      const fx = newLayer('effect', null, { start: 0, name: 'Old Film' });
-      fx.duration = dur;
-      fx.style = { ...fx.style, look: 'oldfilm', amount: 0.72, instant: true };
-      s.layers.push(fx);
+      if (scSpec.oldFilm !== false) {
+        const fx = newLayer('effect', null, { start: 0, name: 'Old Film' });
+        fx.duration = dur;
+        fx.style = { ...fx.style, look: 'oldfilm', amount: 0.72, instant: true };
+        s.layers.push(fx);
+      }
 
       p.scenes = [s];
       await saveProject(p);
@@ -254,9 +256,12 @@ async function processJob(spec, outPath, sharedBrowser, sharedPort) {
     await renderWithMapcast(spec, rawOut);
   }
 
+  const colorGrade = spec.oldFilm === false
+    ? 'eq=saturation=1.06:contrast=1.05,vignette=PI/6'
+    : 'eq=saturation=0.84:contrast=1.04,colorbalance=rs=0.04:gs=0.01:bs=-0.04,vignette=PI/6';
   await runFFmpeg([
     '-i', rawOut,
-    '-vf', `scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p,setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=${dur.toFixed(3)},trim=duration=${dur.toFixed(3)},setpts=PTS-STARTPTS,eq=saturation=0.84:contrast=1.04,colorbalance=rs=0.04:gs=0.01:bs=-0.04,vignette=PI/6`,
+    '-vf', `scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p,setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=${dur.toFixed(3)},trim=duration=${dur.toFixed(3)},setpts=PTS-STARTPTS,${colorGrade}`,
     '-c:v', 'libx264',
     '-crf', '20',
     '-preset', 'medium',
@@ -292,10 +297,12 @@ async function main() {
   try {
     if (needsGeomap) {
       srv = await startGeomapServer();
-      browser = await chromium.launch({
+      const launchOpts = {
         headless: true,
         args: ['--use-gl=angle', '--use-angle=d3d11', '--enable-webgl', '--ignore-gpu-blocklist'],
-      });
+      };
+      if (process.env.PLAYWRIGHT_CHROME_PATH) launchOpts.executablePath = process.env.PLAYWRIGHT_CHROME_PATH;
+      browser = await chromium.launch(launchOpts);
     }
 
     const concurrency = Math.max(1, Math.min(jobs.length, Number(process.env.MAP_RENDER_CONCURRENCY || 3)));

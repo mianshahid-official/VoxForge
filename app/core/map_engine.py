@@ -190,15 +190,20 @@ class MapEngine:
                 "southeast asia": "Philippines",
                 "eastern europe": "Poland",
             }
+            imperial_palette = ["#B93632", "#6F3B6E", "#C88F36", "#A8894B", "#8B4513"]
+            blue_like = {"#1d4ed8", "#2563eb", "#3b82f6", "#1e40af", "#1e3a8a", "#355c8c", "#2f5c85", "#0000ff", "#0284c7", "#0369a1", "#0ea5e9"}
             highlights = []
-            for h in raw_hl or []:
+            for h_idx, h in enumerate(raw_hl or []):
                 if isinstance(h, dict):
                     hc = dict(h)
                 elif isinstance(h, str) and h.strip():
                     name = h.strip()
-                    hc = {"country": name, "label": name.upper(), "color": "#B91C1C"}
+                    hc = {"country": name, "label": name.upper(), "color": imperial_palette[h_idx % len(imperial_palette)]}
                 else:
                     continue
+                c_col = str(hc.get("color", "") or "").strip().lower()
+                if not c_col or c_col in blue_like or c_col == "blue":
+                    hc["color"] = imperial_palette[h_idx % len(imperial_palette)]
                 c_name = str(hc.get("country", "")).strip()
                 mapped = hist_aliases.get(c_name.lower())
                 if mapped:
@@ -347,9 +352,15 @@ class MapEngine:
             "   `mapcast` JSON schema:\n"
             "   {\n"
             '     "engine": "mapcast", "basemap": "paper", "camera": "fly" | "zoom-in" | "globe",\n'
-            '     "effects": {"grade": "muted", "vignette": 0.45, "borders": true},\n'
-            '     "highlights": [{"country": "Botswana", "label": "BOTSWANA", "style": "solid", "color": "#1D4ED8", "capital": true}]\n'
+            "     \"effects\": {\"grade\": \"muted\", \"vignette\": 0.45, \"borders\": true},\n"
+            "     \"highlights\": [{\"country\": \"United Kingdom\", \"label\": \"ENGLAND\", \"style\": \"solid\", \"color\": \"#B93632\", \"capital\": true}]\n"
             "   }\n"
+            "   IMPERIAL ATLAS PALETTE RULE (MANDATORY): Blue is STRICTLY reserved for oceans/water — NEVER color any country blue! Use these distinct non-blue faction colors in order:\n"
+            "     - Primary focus country: '#B93632' (Imperial Crimson Red)\n"
+            "     - Rival/ally 1 (e.g. France): '#6F3B6E' (Royal Plum)\n"
+            "     - Rival/ally 2 (e.g. Spain): '#C88F36' (Ochre Gold)\n"
+            "     - Empire/ally 3 (e.g. HRE/Germany): '#A8894B' (Warm Sandstone Tan)\n"
+            "     - Additional country: '#8B4513' (Burnt Sienna)\n"
             "   CRITICAL for `mapcast`: `country` MUST be a real modern Natural Earth country name (e.g. 'Botswana', 'Zimbabwe', 'South Africa', 'Taiwan', 'Philippines', 'United Kingdom'), NEVER a vague region like 'Southern Africa' or 'Zululand' (put historical/regional names in `label` instead!). NEVER use `camera: \"static\"` or `\"push-in\"`; always use `\"fly\"` (2+ countries), `\"zoom-in\"` (1 country), or `\"globe\"`."
         )
         user_prompt = (
