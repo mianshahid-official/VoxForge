@@ -320,6 +320,7 @@ def prepare_project_cloud(
             story_intelligence=story_intel,
             style_preset=style_preset,
             engine=llm_engine,
+            batch_size=15 if gem.has_keys() else 8,
             config=cfg,
             force_regenerate=False,
         )

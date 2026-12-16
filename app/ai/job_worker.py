@@ -33,7 +33,7 @@ from app.ai.schemas import (
     SceneRegenerateRequest,
     SceneRegenerateResponse,
 )
-from backend.inference.engine import GroqInferenceEngine, GeminiInferenceEngine
+from backend.inference.engine import GroqInferenceEngine, GeminiInferenceEngine, HybridGeminiGroqEngine
 from app.ai.gemini_engine import get_gemini_engine
 from backend.pipeline.stage1_story_intelligence import Stage1StoryIntelligence, Stage1Analyzer
 from backend.pipeline.stage2_visual_storyboard import Stage2VisualStoryboard
@@ -103,6 +103,7 @@ class CloudJobWorker(QThread):
             engine = GroqInferenceEngine(model_name=model_name)
             gemini_pool = get_gemini_engine()
             large_engine = GeminiInferenceEngine() if gemini_pool.has_keys() else engine
+            prompt_engine = HybridGeminiGroqEngine(groq_model_name=model_name) if gemini_pool.has_keys() else engine
 
             # Resolve Presets
             subject_preset = PresetManager.get_subject_by_id(self.request.subject_id)
@@ -230,14 +231,15 @@ class CloudJobWorker(QThread):
                 self.job_cancelled.emit()
                 return
 
-            batch_size = max(1, min(config.batch_size, 15))
+            batch_size = 15 if gemini_pool.has_keys() else max(1, min(config.batch_size, 15))
+            engine_label = "Gemini Pool (15/batch, Groq fallback)" if gemini_pool.has_keys() else "Groq Pool"
 
-            self.stage_changed.emit(f"Stage 3/4: Generating prompts adhering strictly to '{style_preset.name}'...")
+            self.stage_changed.emit(f"Stage 3/4 [{engine_label}]: Generating prompts adhering strictly to '{style_preset.name}'...")
             self.progress_updated.emit(ProgressInfo(
                 stage=JobStage.PROMPT_GENERATION,
                 status=JobStatus.RUNNING,
                 progress_percentage=50.0,
-                message=f"Generating image prompts adhering to '{style_preset.name}'...",
+                message=f"Generating image prompts [{engine_label}] adhering to '{style_preset.name}'...",
                 total_scenes_target=total_scenes
             ))
 
@@ -255,6 +257,12 @@ class CloudJobWorker(QThread):
             from pathlib import Path
             maps_dir = (Path(self.project_dir) / "maps") if self.project_dir else None
 
+            def _on_stage3_checkpoint(updated_scenes):
+                try:
+                    self.scenes_streamed.emit(list(updated_scenes))
+                except Exception:
+                    pass
+
             if self.retry_failed_only:
                 from app.ui.widgets.prompt_grid import PromptGridWidget
                 target_subset = [s for s in planned_scenes if PromptGridWidget.is_failed_or_incomplete_scene(s)]
@@ -267,12 +275,13 @@ class CloudJobWorker(QThread):
                         custom_style=self.request.custom_style,
                         aspect_ratio=getattr(self.request, "aspect_ratio", "16:9"),
                         batch_size=batch_size,
-                        engine=engine,
+                        engine=prompt_engine,
                         progress_callback=_on_prompt_batch_progress,
                         force_regenerate=True,
                         allow_partial=True,
                         maps_dir=maps_dir,
                         narration=self.request.narration,
+                        batch_checkpoint_callback=lambda _s: _on_stage3_checkpoint(planned_scenes),
                     )
                     by_id = {s.scene_id: s for s in updated_subset}
                     final_scenes = [by_id.get(s.scene_id, s) for s in planned_scenes]
@@ -287,11 +296,12 @@ class CloudJobWorker(QThread):
                     custom_style=self.request.custom_style,
                     aspect_ratio=getattr(self.request, "aspect_ratio", "16:9"),
                     batch_size=batch_size,
-                    engine=engine,
+                    engine=prompt_engine,
                     progress_callback=_on_prompt_batch_progress,
                     allow_partial=True,
                     maps_dir=maps_dir,
                     narration=self.request.narration,
+                    batch_checkpoint_callback=_on_stage3_checkpoint,
                 )
             self.scenes_streamed.emit(list(final_scenes))
 
@@ -445,6 +455,7 @@ class SceneRegenerateWorker(QThread):
             engine = GroqInferenceEngine(model_name=model_name)
             gemini_pool = get_gemini_engine()
             large_engine = GeminiInferenceEngine() if gemini_pool.has_keys() else engine
+            prompt_engine = HybridGeminiGroqEngine(groq_model_name=model_name) if gemini_pool.has_keys() else engine
 
             subject_preset = PresetManager.get_subject_by_id(self.request.subject_id)
             if not subject_preset:

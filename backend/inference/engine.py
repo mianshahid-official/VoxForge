@@ -430,18 +430,57 @@ class GeminiInferenceEngine(BaseInferenceEngine):
         self.gemini = get_gemini_engine()
         self.model_name = model_name
 
-    def current_effective_max_tokens(self, baseline: int = 8192) -> int:
-        return max(baseline, 8192)
+    def current_effective_max_tokens(self, baseline: int = 20000) -> int:
+        return max(baseline, 20000)
 
     def generate_text(self, prompt: str, system_prompt: Optional[str] = None, temperature: Optional[float] = None, max_tokens: Optional[int] = None) -> str:
         temp = temperature if temperature is not None else 0.3
-        max_tok = max_tokens if max_tokens is not None else 8192
+        max_tok = max_tokens if max_tokens is not None else 20000
         return self.gemini.generate_text(
             prompt=prompt,
             system_prompt=system_prompt,
             model=self.model_name,
             temperature=temp,
             max_tokens=max_tok,
+        )
+
+
+class HybridGeminiGroqEngine(BaseInferenceEngine):
+    """
+    Tries Gemini Multi-Key Pool first (supporting 15-scene batches via 20K output cap).
+    Automatically switches to GroqInferenceEngine if all Gemini keys are rate-limited or fail.
+    """
+
+    def __init__(self, gemini_model_name: Optional[str] = None, groq_model_name: str = "qwen/qwen3.8-27b"):
+        self.gemini = GeminiInferenceEngine(model_name=gemini_model_name)
+        self.groq = GroqInferenceEngine(model_name=groq_model_name)
+        self._gemini_exhausted = not self.gemini.gemini.has_keys()
+
+    def current_effective_max_tokens(self, baseline: int = 950) -> int:
+        if not self._gemini_exhausted:
+            return self.gemini.current_effective_max_tokens(20000)
+        return self.groq.current_effective_max_tokens(baseline)
+
+    def generate_text(self, prompt: str, system_prompt: Optional[str] = None, temperature: Optional[float] = None, max_tokens: Optional[int] = None) -> str:
+        if not self._gemini_exhausted:
+            try:
+                return self.gemini.generate_text(
+                    prompt=prompt,
+                    system_prompt=system_prompt,
+                    temperature=temperature,
+                    max_tokens=max_tokens or 20000,
+                )
+            except Exception as exc:
+                print(f"[HybridEngine] Gemini pool failed ({exc}); falling back to Groq pool.")
+                self._gemini_exhausted = True
+
+        groq_cap = self.groq.current_effective_max_tokens(950)
+        safe_tok = min(max_tokens or groq_cap, groq_cap)
+        return self.groq.generate_text(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            temperature=temperature,
+            max_tokens=safe_tok,
         )
 
 

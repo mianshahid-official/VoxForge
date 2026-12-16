@@ -1148,7 +1148,14 @@ class MainWindow(QMainWindow):
         try:
             proj = ProjectManager.load_project(dir_path)
             self._apply_project_to_ui(proj, auto_switch_tab=True)
-            self.sidebar.set_current_page("production")
+            has_incomplete_prompts = bool(
+                proj.state.scenes
+                and any(PromptGridWidget.is_failed_or_incomplete_scene(s) for s in proj.state.scenes)
+            )
+            if has_incomplete_prompts:
+                self.sidebar.set_current_page("studio")
+            else:
+                self.sidebar.set_current_page("production")
             QMessageBox.information(
                 self,
                 "Project Loaded",
@@ -2759,6 +2766,19 @@ class MainWindow(QMainWindow):
 
     def _on_job_scenes_streamed(self, scenes: List[VisualScene]):
         self.project.state.scenes = scenes
+        if getattr(self.project, "project_dir", None):
+            try:
+                ProjectManager.save_project(self.project)
+                total_cnt = max(1, len(scenes))
+                done_cnt = sum(1 for s in scenes if not PromptGridWidget.is_failed_or_incomplete_scene(s))
+                pct = round(35.0 + (done_cnt / total_cnt) * 60.0, 1)
+                ProjectManager.mark_job_in_progress(
+                    self.project.project_dir,
+                    f"Stage 3: Expanding Prompts ({done_cnt}/{total_cnt})",
+                    pct,
+                )
+            except Exception as _save_err:
+                print(f"[MainWindow] Checkpoint save warning: {_save_err}")
         self._refresh_scenes_ui(scenes)
         self.tab3_images.load_scenes(scenes)
         self.tab4_render.load_project_data(
@@ -2863,6 +2883,16 @@ class MainWindow(QMainWindow):
             if hasattr(self, "tab4_render"):
                 self.tab4_render.set_thumbnail_headline(th_head)
                 self.tab4_render.set_thumbnail_prompt(th_prompt)
+        if getattr(self.project, "project_dir", None):
+            try:
+                ProjectManager.save_project(self.project)
+                ProjectManager.mark_job_in_progress(
+                    self.project.project_dir,
+                    "Stage 1 Complete: Story Bibles Ready",
+                    25.0,
+                )
+            except Exception as _save_err:
+                print(f"[MainWindow] Stage 1 checkpoint save warning: {_save_err}")
         self._update_story_bible_ui(analysis)
 
     def closeEvent(self, event):
@@ -3505,6 +3535,9 @@ class MainWindow(QMainWindow):
                                     "Incomplete Recovery Data",
                                     "This interrupted session crashed before saving the script or storyboard scenes, so it has been cleared. Please load your project folder in Step 1 to start fresh.",
                                 )
+                        elif dlg.action == "open" and proj.state.scenes:
+                            if hasattr(self, "sidebar"):
+                                self.sidebar.set_current_page("studio")
                     except Exception as e:
                         QMessageBox.warning(self, "Recovery Notice", f"Could not load project: {str(e)}")
                 elif dlg.action == "discard":

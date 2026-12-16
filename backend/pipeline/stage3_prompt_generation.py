@@ -449,7 +449,13 @@ class Stage3PromptGeneration:
 
             consecutive_empty_batches = 0
             rate_limited_abort = False
-            is_groq_primary = "groq" in type(engine).__name__.lower()
+            is_groq_primary = (
+                type(engine).__name__ != "HybridGeminiGroqEngine"
+                and "groq" in type(engine).__name__.lower()
+            )
+            checkpoint_cb = kwargs.get("batch_checkpoint_callback")
+            import threading as _threading
+            _ckpt_lock = _threading.Lock()
             if not is_groq_primary and total_batches > 1:
                 from concurrent.futures import ThreadPoolExecutor
                 if progress_callback:
@@ -472,6 +478,12 @@ class Stage3PromptGeneration:
                         max_retries=1,
                         raise_on_failure=False,
                     )
+                    if callable(checkpoint_cb):
+                        with _ckpt_lock:
+                            try:
+                                checkpoint_cb(storyboard)
+                            except Exception:
+                                pass
                 with ThreadPoolExecutor(max_workers=3) as img_pool:
                     list(img_pool.map(_run_batch, range(total_batches)))
             else:
@@ -501,6 +513,11 @@ class Stage3PromptGeneration:
                         raise_on_failure=False
                     )
                     after_ok = sum(1 for s in batch if s.prompt and s.prompt.strip() and not s.prompt.strip().startswith("[Prompt Generation Skipped"))
+                    if callable(checkpoint_cb) and after_ok > before_ok:
+                        try:
+                            checkpoint_cb(storyboard)
+                        except Exception:
+                            pass
                     if after_ok <= before_ok:
                         consecutive_empty_batches += 1
                         if consecutive_empty_batches >= 2:
@@ -761,13 +778,16 @@ INSTRUCTIONS:
 """
 
         # Retry loop
+        cap_accessor = getattr(engine, "current_effective_max_tokens", None)
+        engine_cap = int(cap_accessor(950)) if callable(cap_accessor) else 8192
+        req_max_tokens = min(engine_cap, len(batch) * 450 + 300)
         for attempt in range(max_retries + 1):
             try:
                 raw_response = engine.generate_text(
                     prompt=user_prompt,
                     system_prompt=system_prompt,
                     temperature=0.3,
-                    max_tokens=len(batch) * PROMPT_TOKENS_PER_SCENE + 80
+                    max_tokens=req_max_tokens
                 )
 
                 items = robust_extract_scenes_from_llm_output(raw_response)

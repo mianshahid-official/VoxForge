@@ -52,6 +52,9 @@
   3. **`modal_history.json` Auto-Save & Parallel Local Phase 1 (`scripts/modal_run.py`, `app/core/video_renderer.py`):** `--render-only AUTO` resolves the latest Project ID from `projects/modal_history.json`; local CPU rendering now runs Phase 1 clip normalization in a 2-worker `ThreadPoolExecutor`.
   4. **Smarter Map Tagging, Active `overlay_specs` & Shared Chromium Finder (`stage2_visual_storyboard.py`, `app/engines/chrome_finder.mjs`):** Improved Stage 2 map cues (`across the channel/border`, `map of`), enabled ~10-15% `overlay_specs` on still scenes, and centralized Playwright Chromium discovery in `chrome_finder.mjs`.
   5. **Multi-Language Support (`--lang`, e.g., `de`):** Wired `language` across `ProjectConfig`, `MainWindow` (`Lang: EN/DE`, `Host: None/Historian`), `Stage2VisualStoryboard`, `MapEngine`, `MotionGraphicsEngine` (+ repair prompt), `SubtitleEngine`, `backend/modal_app.py`, and `scripts/modal_run.py` — keeping AI image prompts in English while localizing subtitles, maps, and motion cards.
+- **Gemini-First 15/Batch & Direct Stage 3 Checkpoint Resume (`2026-12-16`):**
+  - Added `HybridGeminiGroqEngine` (`backend/inference/engine.py`) with `20000` output token cap (`15` scenes/batch on Gemini, automatic fallback to Groq `950`-cap `2`/batch if Gemini keys exhaust) and `len(batch) * 450 + 300` headroom in `Stage3PromptGeneration._generate_batch_with_retry`; wired into `CloudJobWorker` (`app/ai/job_worker.py`) and `backend/modal_app.py`.
+  - Added Stage 1/2/3 checkpoint auto-save (`ProjectManager.save_project` + `mark_job_in_progress` in `_on_job_analysis_ready` & `_on_job_scenes_streamed`, plus `batch_checkpoint_callback` per completed Stage 3 batch) and direct `"studio"` landing in `_load_project_from_dir` / `_check_project_recovery` so restarting mid-Stage 3 skips Stage 1 & Stage 2 and resumes directly at prompt expansion.
 
 ## Standing Rules
 - Update `memory.md` after every user message and every assistant reply.
