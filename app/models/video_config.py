@@ -106,4 +106,6 @@ class VideoRenderSettings(BaseModel):
     transition_style: TransitionStyle = TransitionStyle.RANDOM
     subtitle_config: SubtitleConfig = Field(default_factory=SubtitleConfig)
     tts_config: TTSConfig = Field(default_factory=TTSConfig)
+    narrator_overlay_path: Optional[str] = None
+    language: str = "en"
     output_filename: str = "final_video.mp4"

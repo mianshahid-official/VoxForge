@@ -8,6 +8,7 @@ Interactive Modal Cloud Runner for VoxForge Studio (joybenny444).
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -31,6 +32,39 @@ def log(msg: str) -> None:
     elapsed = int(time.monotonic() - _START_TS)
     mm, ss = divmod(elapsed, 60)
     print(f"[{now} | +{mm:02d}:{ss:02d}] {msg}", flush=True)
+
+
+HISTORY_PATH = Path(__file__).resolve().parent.parent / "projects" / "modal_history.json"
+
+
+def _save_history(folder: Path, project_id: str, prompts_url: str = "", video_url: str = "") -> None:
+    try:
+        HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+        hist = json.loads(HISTORY_PATH.read_text(encoding="utf-8")) if HISTORY_PATH.exists() else {}
+        key = str(folder.resolve())
+        entry = hist.get(key, {})
+        entry["project_id"] = project_id
+        entry["updated_at"] = datetime.now().isoformat(timespec="seconds")
+        if prompts_url:
+            entry["prompts_url"] = prompts_url
+        if video_url:
+            entry["video_url"] = video_url
+        hist[key] = entry
+        hist["_latest"] = entry
+        HISTORY_PATH.write_text(json.dumps(hist, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _resolve_project_id(raw_pid: str, folder: Path) -> str:
+    if raw_pid.upper() != "AUTO":
+        return raw_pid
+    if HISTORY_PATH.exists():
+        hist = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+        rec = hist.get(str(folder.resolve())) or hist.get("_latest")
+        if isinstance(rec, dict) and rec.get("project_id"):
+            return str(rec["project_id"])
+    raise ValueError("No saved Project ID found in modal_history.json for AUTO resolution.")
 
 
 def _clean_path(raw: str) -> Path:
@@ -126,8 +160,10 @@ def main():
     parser.add_argument("folder", nargs="?", help="Folder containing audio, speech.json, script.txt")
     parser.add_argument("--ratio", type=float, default=None, help="Animation ratio (e.g. 0.5 for 50/50)")
     parser.add_argument("--style", default=None, help="Visual style ID (e.g. century_old_photograph)")
+    parser.add_argument("--lang", default=None, help="Language code (e.g. en, de)")
+    parser.add_argument("--narrator", default=None, help="Narrator overlay preset (none or scholar_historian)")
     parser.add_argument("--prepare-only", action="store_true", help="Stop after generating prompts + cloud animations")
-    parser.add_argument("--render-only", nargs=2, metavar=("PROJECT_ID", "IMAGES_PATH"), help="Upload images and render final video for existing Modal project_id")
+    parser.add_argument("--render-only", nargs=2, metavar=("PROJECT_ID", "IMAGES_PATH"), help="Upload images and render final video for existing Modal project_id (or AUTO)")
     args = parser.parse_args()
 
     print("============================================================")
@@ -138,8 +174,9 @@ def main():
     status_dict = modal.Dict.from_name("voxforge-status", create_if_missing=True)
 
     if args.render_only:
-        project_id, raw_imgs = args.render_only
+        raw_pid, raw_imgs = args.render_only
         folder = _clean_path(args.folder) if args.folder else Path.cwd()
+        project_id = _resolve_project_id(raw_pid, folder)
         zip_path, is_tmp = _resolve_images_zip(_clean_path(raw_imgs))
         try:
             log(f"[3/4] Uploading {zip_path.name} to Modal Volume ({project_id})...")
@@ -155,6 +192,7 @@ def main():
         render_res = _wait_with_live_progress(render_call, project_id, status_dict)
         out_local = folder / "final_video.mp4"
         _download_with_progress(vol, f"{project_id}/final_video.mp4", out_local, float(render_res["size_mb"]))
+        _save_history(folder, project_id, video_url=render_res["video_url"])
         log(f"[VIDEO COMPLETE] Local: {out_local} | URL: {render_res['video_url']}")
         return
 
@@ -184,6 +222,9 @@ def main():
         style_raw = input("Visual style ID (Enter for century_old_photograph): ").strip()
         style_id = style_raw or "century_old_photograph"
 
+    language = args.lang or (input("Language code (en / de, Enter for en): ").strip() or "en")
+    narrator_preset = args.narrator or (input("Narrator overlay (none / scholar_historian, Enter for none): ").strip() or "none")
+
     slug = re.sub(r"[^a-zA-Z0-9_-]+", "_", folder.name).strip("_")[:36] or "project"
     project_id = f"{slug}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     log(f"[1/4] Project ID: {project_id}")
@@ -202,11 +243,15 @@ def main():
         audio_filename=audio_path.name,
         style_id=style_id,
         animation_ratio=animation_ratio,
+        language=language,
+        narrator_preset=narrator_preset,
+        map_style="imperial_atlas",
     )
     res = _wait_with_live_progress(prep_call, project_id, status_dict)
 
     local_prompts = folder / "image_prompts_only.txt"
     local_prompts.write_text(res["prompts_text"], encoding="utf-8")
+    _save_history(folder, project_id, prompts_url=res["prompts_url"])
 
     print("\n============================================================")
     log("[PROMPTS READY]")
@@ -244,6 +289,7 @@ def main():
 
     out_local = folder / "final_video.mp4"
     _download_with_progress(vol, f"{project_id}/final_video.mp4", out_local, float(render_res["size_mb"]))
+    _save_history(folder, project_id, video_url=render_res["video_url"])
 
     print("\n============================================================")
     log("[VIDEO COMPLETE]")

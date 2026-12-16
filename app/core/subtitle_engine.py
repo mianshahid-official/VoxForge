@@ -76,6 +76,7 @@ class SubtitleEngine:
         target_w: int = 1920,
         target_h: int = 1080,
         scenes: Optional[List[Any]] = None,
+        language: str = "en",
     ) -> str:
         """
         Generates an Advanced SubStation Alpha (.ass) file with word-by-word karaoke highlight timing.
@@ -108,6 +109,8 @@ class SubtitleEngine:
         effective_font_size = cfg.font_size
         if effective_font_size < 40:
             effective_font_size = int(round(effective_font_size * 1.8))
+        if (language or "en").lower().startswith("de"):
+            effective_font_size = int(round(effective_font_size * 0.90))
         effective_font_size = max(42, min(effective_font_size, 96))
 
         # Clean font name (strictly NO commas - commas violate ASS V4+ Styles column format and corrupt parsing)
@@ -145,8 +148,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 f.write(header)
             return str(out_p.resolve())
 
-        # Group words into short punchy chunks
-        chunk_size = 3 if cfg.is_karaoke else words_per_line
+        # Group words into short punchy chunks (fewer words per line for long German compounds)
+        is_de = (language or "en").lower().startswith("de")
+        chunk_size = (2 if is_de else 3) if cfg.is_karaoke else (min(3, words_per_line) if is_de else words_per_line)
         i = 0
 
         while i < len(words):

@@ -204,6 +204,8 @@ class Stage3PromptGeneration:
             if story_intelligence and getattr(story_intelligence, "story_bible", None):
                 story_ctx = str(story_intelligence.story_bible.get("logline", "") or "")
             style_label = getattr(style_preset, "name", None) or visual_style_id
+            target_lang = str(kwargs.get("language") or (getattr(config, "language", "en") if config else "en") or "en")
+            target_map_style = str(kwargs.get("map_style") or (getattr(config, "map_style", "imperial_atlas") if config else "imperial_atlas") or "imperial_atlas")
             from concurrent.futures import ThreadPoolExecutor
 
             def _do_maps():
@@ -223,6 +225,8 @@ class Stage3PromptGeneration:
                                 story_context=story_ctx,
                                 style_name=style_label,
                                 engine=engine,
+                                language=target_lang,
+                                map_style=target_map_style,
                             )
                         with ThreadPoolExecutor(max_workers=4) as map_llm_pool:
                             list(map_llm_pool.map(_dir_map, pending_maps))
@@ -268,6 +272,7 @@ class Stage3PromptGeneration:
                                 width=w,
                                 height=h,
                                 fps=int(kwargs.get("map_fps", 24)),
+                                language=target_lang,
                             )
                         return s_sc
 
@@ -305,6 +310,7 @@ class Stage3PromptGeneration:
                                     width=w,
                                     height=h,
                                     fps=int(kwargs.get("map_fps", 24)),
+                                    language=target_lang,
                                 )
                                 return s_sc
                         return None

@@ -12,6 +12,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { chromium } from './mapcast/node_modules/playwright/index.mjs';
+import { resolveChromiumExecutable } from './chrome_finder.mjs';
 
 function esc(s) {
   return String(s ?? '')
@@ -414,7 +415,8 @@ async function main() {
   const maxWorkers = Math.max(1, Number(process.env.MOTION_RENDER_CONCURRENCY || 6));
   const concurrency = Math.min(maxWorkers, Math.max(1, jobs.length));
   const launchOpts = { headless: true };
-  if (process.env.PLAYWRIGHT_CHROME_PATH) launchOpts.executablePath = process.env.PLAYWRIGHT_CHROME_PATH;
+  const exe = resolveChromiumExecutable(chromium);
+  if (exe) launchOpts.executablePath = exe;
   const browser = await chromium.launch(launchOpts);
   try {
     let cursor = 0;

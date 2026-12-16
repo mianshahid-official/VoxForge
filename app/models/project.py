@@ -34,6 +34,9 @@ class ProjectConfig(BaseModel):
     max_duration: float = Field(default=6.0, ge=1.0, le=120.0, description="Maximum image duration in seconds")
     batch_size: int = Field(default=10, ge=1, le=50, description="Number of scenes generated per batch")
     animation_ratio: float = Field(default=0.0, ge=0.0, le=1.0, description="Target fraction of animated scenes (0.0 = style default, 0.5 = 50/50)")
+    language: str = Field(default="en", description="Content language code (e.g. 'en', 'de')")
+    narrator_preset: str = Field(default="none", description="Transparent narrator overlay preset ('none' or 'scholar_historian')")
+    map_style: str = Field(default="imperial_atlas", description="Preferred map visual style ('imperial_atlas' or 'paper')")
     model_name: str = Field(default="qwen/qwen3.8-27b")
     video_settings: VideoRenderSettings = Field(default_factory=VideoRenderSettings)
 

@@ -81,6 +81,7 @@ class PipelineOrchestrator:
             config=config,
             engine=engine,
             animation_ratio=float(getattr(config, "animation_ratio", 0.0) or 0.0) if config else 0.0,
+            language=str(getattr(config, "language", "en") or "en") if config else "en",
         )
 
     @classmethod

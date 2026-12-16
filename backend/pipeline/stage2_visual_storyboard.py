@@ -40,6 +40,7 @@ class Stage2VisualStoryboard:
         progress_callback: Optional[Callable[[int, int, str], None]] = None,
         cancel_check: Optional[Callable[[], bool]] = None,
         animation_ratio: float = 0.0,
+        language: str = "en",
     ) -> List[VisualScene]:
         """
         Builds the complete structured visual storyboard.
@@ -87,6 +88,7 @@ class Stage2VisualStoryboard:
                 progress_callback=progress_callback,
                 cancel_check=cancel_check,
                 animation_ratio=animation_ratio,
+                language=language,
             )
 
         # Enhance scenes with bible references, characters, environments, and visual descriptions
@@ -395,6 +397,7 @@ class Stage2VisualStoryboard:
         context_window: int = 3,
         style_id: str = "",
         animation_ratio: float = 0.0,
+        language: str = "en",
     ) -> Dict[str, Dict[str, Any]]:
         """Requests concrete visual descriptions for one batch with ±context_window lines."""
         first_idx = index_of[batch[0].scene_id]
@@ -423,15 +426,16 @@ RULES:
 4. Maintain continuity of location, wardrobe, lighting, and characters with neighbouring lines unless the narration shifts.
 5. NEVER include written text instructions, speech bubbles, split panels, or art-style/medium words (no "photorealistic", "3D", "cartoon", "illustration").
 6. Keep visual_description to 2-3 vivid present-tense sentences (35-65 words).
-7. Map Modality ("tactical_map"): Set "visual_modality": "tactical_map" ONLY when the line genuinely depicts macro geography, borders, countries, seas, offshore oil/gas fields, pipelines/railways/routes, naval voyages, battlefronts, or macro resource/economic comparisons (NEVER for indoor rooms, portraits, or dialogue; avoid >2 consecutive map scenes). When "tactical_map", also include "map_spec":
-   - Use "engine": "mapcast" (basemap "paper") for country highlights, split borders, globe dives, flights, or data choropleths. Never label all of Russia as "SIBERIA"; use "RUSSIA\\n(Siberia)" or highlight regional oblasts.
+7. Map Modality ("tactical_map"): Set "visual_modality": "tactical_map" WHENEVER the line or visual depicts macro geography, a map of any country/empire/region, borders, seas, offshore oil/gas fields, pipelines/railways/routes, naval voyages, battlefronts, or "across the channel/border/sea" (NEVER tag a map as "cinematic_scene"; NEVER use map for indoor rooms/portraits; avoid >2 consecutive maps). When "tactical_map", also include "map_spec":
+   - Use "engine": "mapcast" (basemap "imperial_atlas") for country/empire highlights, split borders, globe dives, flights, or data choropleths — using ONLY non-blue Imperial faction colors (#B93632 crimson, #6F3B6E plum, #C88F36 gold, #A8894B tan; blue is strictly for oceans). Never label all of Russia as "SIBERIA"; use "RUSSIA\\n(Siberia)" or highlight regional oblasts.
    - Use "engine": "geomap" (theme "oldatlas") for animated pipelines/routes ("line"), 3D vehicles ("model3d"), blasts ("strike"), advancing fronts ("capture"), or bar/counter charts ("chart") with a "banner": {{"tab": "YEAR", "title": "...", "sub": "..."}}. For open-sea/offshore points, set camera.offshore=true, zoomA/zoomB in 5.5-6.0 so neighboring coastlines remain visible, and add a dashed distance line.
 8. Stickadox & Motion Modality Selection:
-   - Set "visual_modality": "data_counter" whenever the line highlights concrete numbers, GDP figures, dollars, percentages, or numeric jumps (e.g. "$34,000", "$2B to $28B", "9-10%") so the animated stat counter displays the real figures.
-   - Set "visual_modality": "historical_document" for quoted treaties, decrees, laws, or newspaper headlines.
+   - Set "visual_modality": "data_counter" whenever the line highlights concrete numbers, GDP figures, dollars, percentages, or numeric jumps (e.g. "$34,000", "$2B to $28B", "9-10%", "Prozent", "Milliarden", "Millionen") so the animated stat counter displays the real figures.
+   - Set "visual_modality": "historical_document" for quoted treaties, decrees, laws, or newspaper headlines ("Vertrag", "Gesetz", "Erlass").
    - Set "visual_modality": "stickadox_scene" for A-vs-B comparisons ("VerdictCards"), investigations/case dossiers ("CaseFileDossier"), or human/system analogies & character reactions ("SideStage" / "EcuReaction") — avoid >2 consecutive. For archival/photographic styles (e.g. century_old_photograph), use sparingly (5-15%); for vector/stickman/explainer styles, use frequently (25-30%).{"" if animation_ratio < 0.4 else " TARGET MIX: Aim for roughly 50% animated scenes (tactical_map + stickadox_scene + historical_document + data_counter) and 50% cinematic_scene still photos across this batch."}
 9. Opening Hook (Scenes #001-#003): Make at least 1-2 of the first 3 scenes a high-energy animated hook ("stickadox_scene" or "tactical_map") so the first few seconds immediately grab viewer attention.
-10. Layered Alpha Overlays ("overlay_specs"): For "cinematic_scene" or "tactical_map" scenes that highlight a striking statistic, date/year jump, or quoted phrase, you MAY include an optional "overlay_specs" array (1 item) rendered as a transparent alpha overlay on top of the photo/map: e.g. [{{"engine": "motion", "kind": "stat_timeline", "headline": "SHORT TITLE", "metric_label": "METRIC", "start_value": 2, "target_value": 28, "suffix": "%"}}] or [{{"engine": "stickadox", "template": "BlueprintHud", "hudConfig": {{"type": "StatBar", "header": "KEY STAT", "fromPct": 0, "toPct": 85}}}}]. Otherwise set "overlay_specs": [].
+10. Layered Alpha Overlays ("overlay_specs"): Actively add an "overlay_specs" array (1 item) on ~10-15% of "cinematic_scene" or "tactical_map" scenes that mention a specific year/date, statistic, percentage, or short quoted phrase — rendered as a transparent alpha overlay on top of the photo/map: e.g. [{{"engine": "motion", "kind": "stat_timeline", "headline": "SHORT TITLE", "metric_label": "METRIC", "start_value": 2, "target_value": 28, "suffix": "%"}}] or [{{"engine": "stickadox", "template": "BlueprintHud", "hudConfig": {{"type": "StatBar", "header": "KEY STAT", "fromPct": 0, "toPct": 85}}}}]. For scenes without numbers/dates/quotes, set "overlay_specs": [].
+{"" if str(language or "en").lower().startswith("en") else f"11. Language Rule ({language}): Keep Bible character/location names normalized in base nominative form without inflections."}
 
 CONTEXT BEFORE (read-only, do not output):
 {ctx_before}
@@ -516,6 +520,7 @@ Return ONLY a JSON array of objects, one per target line:
         progress_callback: Optional[Callable[[int, int, str], None]] = None,
         cancel_check: Optional[Callable[[], bool]] = None,
         animation_ratio: float = 0.0,
+        language: str = "en",
     ) -> None:
         """Populates concrete visual descriptions on sliced scenes using batched LLM calls."""
         bible_ctx = cls._format_bible_context(story_intelligence)
@@ -531,7 +536,7 @@ Return ONLY a JSON array of objects, one per target line:
             step = cls._derive_batch_size(engine, batch_size)
             batch = scenes[idx:idx + step]
             try:
-                results.update(cls._describe_scene_batch(batch, scenes, index_of, bible_ctx, engine, style_id=active_sid, animation_ratio=animation_ratio))
+                results.update(cls._describe_scene_batch(batch, scenes, index_of, bible_ctx, engine, style_id=active_sid, animation_ratio=animation_ratio, language=language))
             except Exception as exc:
                 print(f"[Stage2VisualStoryboard] Batch {batch[0].scene_id}-{batch[-1].scene_id} failed: {exc}")
             idx += len(batch)
@@ -550,7 +555,7 @@ Return ONLY a JSON array of objects, one per target line:
                 step = min(retry_cap, cls._derive_batch_size(engine, retry_cap))
                 batch = missing[retry_idx:retry_idx + step]
                 try:
-                    results.update(cls._describe_scene_batch(batch, scenes, index_of, bible_ctx, engine, style_id=active_sid, animation_ratio=animation_ratio))
+                    results.update(cls._describe_scene_batch(batch, scenes, index_of, bible_ctx, engine, style_id=active_sid, animation_ratio=animation_ratio, language=language))
                 except Exception as exc:
                     print(f"[Stage2VisualStoryboard] Retry batch failed: {exc}")
                 retry_idx += len(batch)

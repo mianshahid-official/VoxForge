@@ -36,13 +36,16 @@ What happens step by step:
 OPTION B: TWO-STEP MODE (IF YOU CLOSE CMD BETWEEN STEPS)
 --------------------------------------------------------------------------------
 Step 1 - Generate prompts & render all animations on Modal (30 CPU workers):
-  python -u "scripts\modal_run.py" "D:\path\to\your\video_folder" --ratio 0.5 --style century_old_photograph --prepare-only
+  python -u "scripts\modal_run.py" "D:\path\to\your\video_folder" --ratio 0.5 --style century_old_photograph --lang en --narrator none --prepare-only
 
-  * Copy the "Project ID" printed at the end (e.g. My_Video_20261207_015151).
+  * Multi-language (e.g. German): pass --lang de (keeps image prompts in English while keeping subtitles, maps, and motion cards in German).
+  * Historian Narrator overlay: pass --narrator scholar_historian to composite the transparent lip-synced historian on every animated scene.
+  * Copy the "Project ID" printed at the end (e.g. My_Video_20261207_015151). It is also auto-saved to projects/modal_history.json.
 
 Step 2 - Upload images .zip & render final video on Modal (4 parallel L4 GPUs):
-  python -u "scripts\modal_run.py" "D:\path\to\your\video_folder" --render-only <PROJECT_ID> "D:\path\to\images.zip"
+  python -u "scripts\modal_run.py" "D:\path\to\your\video_folder" --render-only AUTO "D:\path\to\images.zip"
 
+  * Using AUTO automatically picks up the last Project ID from projects/modal_history.json (or you can pass the explicit <PROJECT_ID>).
   * You can pass either a .zip file path OR a folder containing the .zip / images.
 
 --------------------------------------------------------------------------------

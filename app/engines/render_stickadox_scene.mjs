@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from './mapcast/node_modules/playwright/index.mjs';
+import { resolveChromiumExecutable } from './chrome_finder.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const DIST_ROOT = join(__dirname, 'stickadox', 'dist');
@@ -193,7 +194,10 @@ async function main() {
   }
   const jobs = JSON.parse(await readFile(args[1], 'utf8'));
   const srv = await startDistServer();
-  const browser = await chromium.launch({ headless: true });
+  const launchOpts = { headless: true };
+  const exe = resolveChromiumExecutable(chromium);
+  if (exe) launchOpts.executablePath = exe;
+  const browser = await chromium.launch(launchOpts);
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage();

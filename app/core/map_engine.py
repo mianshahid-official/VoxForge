@@ -319,6 +319,8 @@ class MapEngine:
         story_context: str = "",
         style_name: str = "Century-Old Photograph",
         engine=None,
+        language: str = "en",
+        map_style: str = "imperial_atlas",
     ) -> Dict[str, Any]:
         """
         Uses Groq (via `engine`) with a dedicated Map Director prompt tailored to
@@ -348,11 +350,11 @@ class MapEngine:
             "     ]\n"
             "   }\n"
             "   Note: `centerA` and `centerB` MUST differ slightly and `zoomB > zoomA` so the 3D camera visibly sweeps/zooms!\n\n"
-            "3. Choose `mapcast` whenever the visual highlights/compares whole modern countries or national data.\n"
+            "3. Choose `mapcast` whenever the visual highlights/compares whole countries, empires, or national data.\n"
             "   `mapcast` JSON schema:\n"
             "   {\n"
-            '     "engine": "mapcast", "basemap": "paper", "camera": "fly" | "zoom-in" | "globe",\n'
-            "     \"effects\": {\"grade\": \"muted\", \"vignette\": 0.45, \"borders\": true},\n"
+            f'     "engine": "mapcast", "basemap": "{"imperial_atlas" if map_style == "imperial_atlas" else "paper"}", "camera": "fly" | "zoom-in" | "globe",\n'
+            '     "effects": {"grade": "muted", "vignette": 0.45, "borders": true},\n'
             "     \"highlights\": [{\"country\": \"United Kingdom\", \"label\": \"ENGLAND\", \"style\": \"solid\", \"color\": \"#B93632\", \"capital\": true}]\n"
             "   }\n"
             "   IMPERIAL ATLAS PALETTE RULE (MANDATORY): Blue is STRICTLY reserved for oceans/water — NEVER color any country blue! Use these distinct non-blue faction colors in order:\n"
@@ -368,6 +370,7 @@ class MapEngine:
             f"Visual Style: {style_name}\n"
             f"Story Context: {(story_context or '')[:600]}\n"
             f"Spoken Narration: {scene.narration_excerpt}\n"
+            f"Target Display Language: {language}\n"
             f"Visual Subject: {scene.visual_subject}\n"
             f"Visual Description: {scene.visual_description}\n"
             f"Environment: {scene.environment}\n\n"

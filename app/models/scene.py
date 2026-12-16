@@ -131,6 +131,11 @@ class VisualScene(BaseModel):
         return not self.is_map_scene and not self.is_stickadox_scene
 
     @property
+    def needs_still_image_export(self) -> bool:
+        """True only for scenes that actually consume a user-generated still image (excludes map/stickadox/motion)."""
+        return not self.is_map_scene and not self.is_stickadox_scene and not self.is_motion_scene and not self.rendered_video_path
+
+    @property
     def rendered_video_path(self) -> Optional[str]:
         return self.map_video_path or self.stickadox_video_path or self.motion_video_path
 

@@ -233,9 +233,8 @@ class MotionGraphicsEngine:
         width: int = 1280,
         height: int = 720,
         fps: int = 24,
+        language: str = "en",
     ) -> Dict[str, Any]:
-        """
-        Free-form LLM-generated HTML/CSS/SVG animation director.
         Sends narration, context, and visual style to Groq/Gemini and returns a
         self-contained {kind: 'custom_html', html: ...} spec rendered deterministically by Playwright.
         """
@@ -267,6 +266,11 @@ class MotionGraphicsEngine:
             "7. MATHEMATICAL PRECISION: Any chart, bar, or gauge MUST have mathematically accurate widths/heights matching its axis ticks and printed number (e.g., if '$34,000' is shown on a '$0-$40,000' bar, the bar fill MUST be 85% and pass the $30,000 tick).\n"
             "8. Visually illustrate the EXACT spoken narration using clean, bold custom inline <svg> illustrations (silhouettes, gears, vaults, coins, balance scales, animated charts, stamped dossiers). Never draw ugly blob continents, generic padlocks, or 'ORIGIN -> TARGET' dots.\n"
             "9. STRICT GROUNDING: Only display numbers, names, and years ACTUALLY in the narration. NEVER write scene numbers ('SEC 101'), durations ('2.52s'), or invented dates.\n"
+            + (
+                ""
+                if (language or "en").strip().lower().startswith("en")
+                else f"10. LANGUAGE RULE (MANDATORY): Write ALL visible on-screen headings, labels, stamps, and chart text strictly in '{language}' (e.g., for German use natural German with proper ä, ö, ü, ß, and clean wrapping so longer words never clip).\n"
+            )
         )
         user_prompt = (
             f"Duration: {dur:.2f}s ({width}x{height})\n"
@@ -382,16 +386,22 @@ class MotionGraphicsEngine:
         width: int = 1280,
         height: int = 720,
         fps: int = 24,
+        language: str = "en",
     ) -> Dict[str, Any]:
         """Sends a detailed repair prompt with exact QC errors back to Groq/Gemini to fix broken HTML/SVG."""
         dur = max(1.5, float(scene.duration or 4.0))
         if engine is None:
             return cls.build_motion_spec(scene, width=width, height=height, fps=fps)
         err_bullets = "\n".join(f"- {e}" for e in errors)
+        lang_keep = (
+            ""
+            if (language or "en").strip().lower().startswith("en")
+            else f" Keep ALL visible on-screen text strictly in '{language}' (do not translate back to English)."
+        )
         sys_p = (
             "You are a Senior Motion Graphics & SVG Repair Engineer. Fix the broken HTML/CSS/SVG animation below.\n"
             f"Target: {width}x{height}px, {dur:.2f}s, visual style '{style_id or 'century_old_photograph'}'.\n"
-            "Fix EVERY listed QC error. Keep content centered inside 56px 72px padding, visible from 0s–0.6s, animating smoothly across the clip, with NO markdown fences, NO subtitles, and complete matching labels on every branch/bar.\n"
+            f"Fix EVERY listed QC error. Keep content centered inside 56px 72px padding, visible from 0s–0.6s, animating smoothly across the clip, with NO markdown fences, NO subtitles, and complete matching labels on every branch/bar.{lang_keep}\n"
             "Output ONLY raw valid <!DOCTYPE html>...</html>."
         )
         usr_p = (
@@ -465,9 +475,8 @@ class MotionGraphicsEngine:
         width: int = 1280,
         height: int = 720,
         fps: int = 24,
+        language: str = "en",
     ) -> Dict[str, Any]:
-        """
-        Free-form LLM-generated HTML/CSS/SVG animation director.
         Sends narration, context, and visual style to Groq/Gemini and returns a
         self-contained {kind: 'custom_html', html: ...} spec rendered deterministically by Playwright.
         """
@@ -499,6 +508,11 @@ class MotionGraphicsEngine:
             "7. MATHEMATICAL PRECISION: Any chart, bar, or gauge MUST have mathematically accurate widths/heights matching its axis ticks and printed number (e.g., if '$34,000' is shown on a '$0-$40,000' bar, the bar fill MUST be 85% and pass the $30,000 tick).\n"
             "8. Visually illustrate the EXACT spoken narration using clean, bold custom inline <svg> illustrations (silhouettes, gears, vaults, coins, balance scales, animated charts, stamped dossiers). Never draw ugly blob continents, generic padlocks, or 'ORIGIN -> TARGET' dots.\n"
             "9. STRICT GROUNDING: Only display numbers, names, and years ACTUALLY in the narration. NEVER write scene numbers ('SEC 101'), durations ('2.52s'), or invented dates.\n"
+            + (
+                ""
+                if (language or "en").strip().lower().startswith("en")
+                else f"10. LANGUAGE RULE (MANDATORY): Write ALL visible on-screen headings, labels, stamps, and chart text strictly in '{language}' (e.g., for German use natural German with proper ä, ö, ü, ß, and clean wrapping so longer words never clip).\n"
+            )
         )
         user_prompt = (
             f"Duration: {dur:.2f}s ({width}x{height})\n"
@@ -614,16 +628,22 @@ class MotionGraphicsEngine:
         width: int = 1280,
         height: int = 720,
         fps: int = 24,
+        language: str = "en",
     ) -> Dict[str, Any]:
         """Sends a detailed repair prompt with exact QC errors back to Groq/Gemini to fix broken HTML/SVG."""
         dur = max(1.5, float(scene.duration or 4.0))
         if engine is None:
             return cls.build_motion_spec(scene, width=width, height=height, fps=fps)
         err_bullets = "\n".join(f"- {e}" for e in errors)
+        lang_keep = (
+            ""
+            if (language or "en").strip().lower().startswith("en")
+            else f" Keep ALL visible on-screen text strictly in '{language}' (do not translate back to English)."
+        )
         sys_p = (
             "You are a Senior Motion Graphics & SVG Repair Engineer. Fix the broken HTML/CSS/SVG animation below.\n"
             f"Target: {width}x{height}px, {dur:.2f}s, visual style '{style_id or 'century_old_photograph'}'.\n"
-            "Fix EVERY listed QC error. Keep content centered inside 56px 72px padding, visible from 0s–0.6s, animating smoothly across the clip, with NO markdown fences, NO subtitles, and complete matching labels on every branch/bar.\n"
+            f"Fix EVERY listed QC error. Keep content centered inside 56px 72px padding, visible from 0s–0.6s, animating smoothly across the clip, with NO markdown fences, NO subtitles, and complete matching labels on every branch/bar.{lang_keep}\n"
             "Output ONLY raw valid <!DOCTYPE html>...</html>."
         )
         usr_p = (
@@ -700,9 +720,8 @@ class MotionGraphicsEngine:
         width: int = 1280,
         height: int = 720,
         fps: int = 24,
+        language: str = "en",
     ) -> Dict[str, Any]:
-        """
-        Free-form LLM-generated HTML/CSS/SVG animation director.
         Sends narration, context, and visual style to Groq/Gemini and returns a
         self-contained {kind: 'custom_html', html: ...} spec rendered deterministically by Playwright.
         """
@@ -734,6 +753,11 @@ class MotionGraphicsEngine:
             "7. MATHEMATICAL PRECISION: Any chart, bar, or gauge MUST have mathematically accurate widths/heights matching its axis ticks and printed number (e.g., if '$34,000' is shown on a '$0-$40,000' bar, the bar fill MUST be 85% and pass the $30,000 tick).\n"
             "8. Visually illustrate the EXACT spoken narration using clean, bold custom inline <svg> illustrations (silhouettes, gears, vaults, coins, balance scales, animated charts, stamped dossiers). Never draw ugly blob continents, generic padlocks, or 'ORIGIN -> TARGET' dots.\n"
             "9. STRICT GROUNDING: Only display numbers, names, and years ACTUALLY in the narration. NEVER write scene numbers ('SEC 101'), durations ('2.52s'), or invented dates.\n"
+            + (
+                ""
+                if (language or "en").strip().lower().startswith("en")
+                else f"10. LANGUAGE RULE (MANDATORY): Write ALL visible on-screen headings, labels, stamps, and chart text strictly in '{language}' (e.g., for German use natural German with proper ä, ö, ü, ß, and clean wrapping so longer words never clip).\n"
+            )
         )
         user_prompt = (
             f"Duration: {dur:.2f}s ({width}x{height})\n"
@@ -849,16 +873,22 @@ class MotionGraphicsEngine:
         width: int = 1280,
         height: int = 720,
         fps: int = 24,
+        language: str = "en",
     ) -> Dict[str, Any]:
         """Sends a detailed repair prompt with exact QC errors back to Groq/Gemini to fix broken HTML/SVG."""
         dur = max(1.5, float(scene.duration or 4.0))
         if engine is None:
             return cls.build_motion_spec(scene, width=width, height=height, fps=fps)
         err_bullets = "\n".join(f"- {e}" for e in errors)
+        lang_keep = (
+            ""
+            if (language or "en").strip().lower().startswith("en")
+            else f" Keep ALL visible on-screen text strictly in '{language}' (do not translate back to English)."
+        )
         sys_p = (
             "You are a Senior Motion Graphics & SVG Repair Engineer. Fix the broken HTML/CSS/SVG animation below.\n"
             f"Target: {width}x{height}px, {dur:.2f}s, visual style '{style_id or 'century_old_photograph'}'.\n"
-            "Fix EVERY listed QC error. Keep content centered inside 56px 72px padding, visible from 0s–0.6s, animating smoothly across the clip, with NO markdown fences, NO subtitles, and complete matching labels on every branch/bar.\n"
+            f"Fix EVERY listed QC error. Keep content centered inside 56px 72px padding, visible from 0s–0.6s, animating smoothly across the clip, with NO markdown fences, NO subtitles, and complete matching labels on every branch/bar.{lang_keep}\n"
             "Output ONLY raw valid <!DOCTYPE html>...</html>."
         )
         usr_p = (
@@ -931,9 +961,8 @@ class MotionGraphicsEngine:
         width: int = 1280,
         height: int = 720,
         fps: int = 24,
+        language: str = "en",
     ) -> Dict[str, Any]:
-        """
-        Free-form LLM-generated HTML/CSS/SVG animation director.
         Sends narration, context, and visual style to Groq/Gemini and returns a
         self-contained {kind: 'custom_html', html: ...} spec rendered deterministically by Playwright.
         """
@@ -965,6 +994,11 @@ class MotionGraphicsEngine:
             "7. MATHEMATICAL PRECISION: Any chart, bar, or gauge MUST have mathematically accurate widths/heights matching its axis ticks and printed number (e.g., if '$34,000' is shown on a '$0-$40,000' bar, the bar fill MUST be 85% and pass the $30,000 tick).\n"
             "8. Visually illustrate the EXACT spoken narration using clean, bold custom inline <svg> illustrations (silhouettes, gears, vaults, coins, balance scales, animated charts, stamped dossiers). Never draw ugly blob continents, generic padlocks, or 'ORIGIN -> TARGET' dots.\n"
             "9. STRICT GROUNDING: Only display numbers, names, and years ACTUALLY in the narration. NEVER write scene numbers ('SEC 101'), durations ('2.52s'), or invented dates.\n"
+            + (
+                ""
+                if (language or "en").strip().lower().startswith("en")
+                else f"10. LANGUAGE RULE (MANDATORY): Write ALL visible on-screen headings, labels, stamps, and chart text strictly in '{language}' (e.g., for German use natural German with proper ä, ö, ü, ß, and clean wrapping so longer words never clip).\n"
+            )
         )
         user_prompt = (
             f"Duration: {dur:.2f}s ({width}x{height})\n"
@@ -1080,16 +1114,22 @@ class MotionGraphicsEngine:
         width: int = 1280,
         height: int = 720,
         fps: int = 24,
+        language: str = "en",
     ) -> Dict[str, Any]:
         """Sends a detailed repair prompt with exact QC errors back to Groq/Gemini to fix broken HTML/SVG."""
         dur = max(1.5, float(scene.duration or 4.0))
         if engine is None:
             return cls.build_motion_spec(scene, width=width, height=height, fps=fps)
         err_bullets = "\n".join(f"- {e}" for e in errors)
+        lang_keep = (
+            ""
+            if (language or "en").strip().lower().startswith("en")
+            else f" Keep ALL visible on-screen text strictly in '{language}' (do not translate back to English)."
+        )
         sys_p = (
             "You are a Senior Motion Graphics & SVG Repair Engineer. Fix the broken HTML/CSS/SVG animation below.\n"
             f"Target: {width}x{height}px, {dur:.2f}s, visual style '{style_id or 'century_old_photograph'}'.\n"
-            "Fix EVERY listed QC error. Keep content centered inside 56px 72px padding, visible from 0s–0.6s, animating smoothly across the clip, with NO markdown fences, NO subtitles, and complete matching labels on every branch/bar.\n"
+            f"Fix EVERY listed QC error. Keep content centered inside 56px 72px padding, visible from 0s–0.6s, animating smoothly across the clip, with NO markdown fences, NO subtitles, and complete matching labels on every branch/bar.{lang_keep}\n"
             "Output ONLY raw valid <!DOCTYPE html>...</html>."
         )
         usr_p = (

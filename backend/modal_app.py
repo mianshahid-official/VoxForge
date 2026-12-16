@@ -186,6 +186,9 @@ def prepare_project_cloud(
     style_id: str = "century_old_photograph",
     subject_id: str = "history",
     animation_ratio: float = 0.5,
+    language: str = "en",
+    narrator_preset: str = "none",
+    map_style: str = "imperial_atlas",
 ) -> Dict[str, Any]:
     """
     CPU orchestrator on Modal:
@@ -238,6 +241,9 @@ def prepare_project_cloud(
         subject_id=subject_id,
         visual_style_id=style_id,
         animation_ratio=float(animation_ratio),
+        language=language,
+        narrator_preset=narrator_preset,
+        map_style=map_style,
     )
 
     print(f"[STAGE 1] Running Story Intelligence ({len(script_text)} chars)...", flush=True)
@@ -259,6 +265,7 @@ def prepare_project_cloud(
         config=cfg,
         engine=llm_engine,
         animation_ratio=float(animation_ratio),
+        language=language,
     )
 
     map_scenes = [s for s in scenes if s.is_map_scene]
@@ -282,7 +289,10 @@ def prepare_project_cloud(
             return
         with ThreadPoolExecutor(max_workers=6) as pool:
             def _dm(sc):
-                sc.map_spec = MapEngine.direct_map_spec_with_llm(sc, story_context=story_ctx, style_name=style_label, engine=llm_engine)
+                sc.map_spec = MapEngine.direct_map_spec_with_llm(
+                    sc, story_context=story_ctx, style_name=style_label, engine=llm_engine,
+                    language=language, map_style=map_style,
+                )
             list(pool.map(_dm, map_scenes))
 
     def _design_html(target_list):
@@ -291,7 +301,8 @@ def prepare_project_cloud(
         with ThreadPoolExecutor(max_workers=6) as pool:
             def _dh(sc):
                 sc.motion_spec = MotionGraphicsEngine.direct_custom_html_with_llm(
-                    sc, story_context=story_ctx, style_id=style_id, engine=llm_engine, width=1280, height=720, fps=24
+                    sc, story_context=story_ctx, style_id=style_id, engine=llm_engine,
+                    width=1280, height=720, fps=24, language=language,
                 )
             list(pool.map(_dh, target_list))
 
@@ -357,7 +368,7 @@ def prepare_project_cloud(
     prompt_lines = []
     still_count = 0
     for sc in scenes:
-        if sc.needs_image_prompt and not sc.rendered_video_path:
+        if sc.needs_still_image_export:
             still_count += 1
             prompt_lines.append((sc.prompt or sc.visual_description or sc.visual_subject).strip())
 
@@ -370,6 +381,9 @@ def prepare_project_cloud(
         "duration_seconds": narration.duration_seconds,
         "total_scenes": len(scenes),
         "still_image_scenes": still_count,
+        "language": language,
+        "narrator_preset": narrator_preset,
+        "map_style": map_style,
         "scenes": [sc.model_dump() for sc in scenes],
     }
     (proj_dir / "timeline.json").write_text(json.dumps(timeline_payload, indent=2), encoding="utf-8")
@@ -443,12 +457,25 @@ def render_chunk_l4(chunk_job: Dict[str, Any]) -> Dict[str, Any]:
     narration = NarrationData.model_validate(chunk_job["narration"]) if chunk_job.get("narration") else None
     chunk_mp4 = chunks_dir / f"chunk_{chunk_idx:02d}.mp4"
 
+    narrator_ovl_path = None
+    if chunk_job.get("narrator_preset") == "scholar_historian":
+        from app.core.historian_overlay import HistorianOverlayEngine
+        if HistorianOverlayEngine.is_available():
+            narrator_ovl_path = HistorianOverlayEngine.render_narrator_overlay(
+                output_webm=chunks_dir / f"host_{chunk_idx:02d}.webm",
+                duration_sec=chunk_dur,
+                narration=narration,
+                fps=24,
+            )
+
     cfg = VideoRenderSettings(
         aspect_ratio=AspectRatio.LANDSCAPE_16_9,
         fps=30,
         motion_preset=MotionPreset.SUBTLE_ALTERNATING,
         video_overlay=VideoOverlay.SUBTLE_VIGNETTE,
         transition_style=TransitionStyle.RANDOM,
+        narrator_overlay_path=narrator_ovl_path,
+        language=str(chunk_job.get("language", "en") or "en"),
     )
 
     def _on_prog(pct, msg):
@@ -555,6 +582,8 @@ def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip")
                 "audio_filename": tl["audio_filename"],
                 "t0": t0,
                 "t1": t1,
+                "language": tl.get("language", "en"),
+                "narrator_preset": tl.get("narrator_preset", "none"),
                 "scenes": shifted_scenes,
                 "narration": chunk_narr,
             }

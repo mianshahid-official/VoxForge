@@ -557,6 +557,20 @@ class MainWindow(QMainWindow):
         self.anim_ratio_combo.currentIndexChanged.connect(self._on_anim_ratio_changed)
         params_row.addWidget(self.anim_ratio_combo)
 
+        self.lang_combo = PBComboBox()
+        self.lang_combo.setToolTip("Output language for animations, map banners, and subtitles")
+        self.lang_combo.addItem("Lang: EN", "en")
+        self.lang_combo.addItem("Lang: DE", "de")
+        self.lang_combo.currentIndexChanged.connect(self._on_lang_changed)
+        params_row.addWidget(self.lang_combo)
+
+        self.narrator_combo = PBComboBox()
+        self.narrator_combo.setToolTip("Optional transparent narrator overlay on animated scenes")
+        self.narrator_combo.addItem("Host: None", "none")
+        self.narrator_combo.addItem("Host: Historian", "scholar_historian")
+        self.narrator_combo.currentIndexChanged.connect(self._on_narrator_changed)
+        params_row.addWidget(self.narrator_combo)
+
         self.pacing_badge = QLabel("⚡ AI Pacing (2–4s, flex 6s)")
         self.pacing_badge.setStyleSheet(f"""
             color: {COLOR_BRAND_PRIMARY};
@@ -1861,6 +1875,16 @@ class MainWindow(QMainWindow):
             val = self.anim_ratio_combo.currentData()
             self.project.config.animation_ratio = float(val if val is not None else 0.0)
 
+    def _on_lang_changed(self, _idx: int):
+        if hasattr(self, "lang_combo") and hasattr(self, "project"):
+            val = self.lang_combo.currentData()
+            self.project.config.language = str(val or "en")
+
+    def _on_narrator_changed(self, _idx: int):
+        if hasattr(self, "narrator_combo") and hasattr(self, "project"):
+            val = self.narrator_combo.currentData()
+            self.project.config.narrator_preset = str(val or "none")
+
     def _on_count_mode_toggled(self, checked: bool):
         is_exact = self.count_exact_radio.isChecked()
         self.target_count_spin.setEnabled(is_exact)
@@ -1964,6 +1988,20 @@ class MainWindow(QMainWindow):
             self.anim_ratio_combo.blockSignals(True)
             self.anim_ratio_combo.setCurrentIndex(best_idx)
             self.anim_ratio_combo.blockSignals(False)
+
+        if hasattr(self, "lang_combo"):
+            l_val = str(getattr(proj.config, "language", "en") or "en")
+            l_idx = max(0, self.lang_combo.findData(l_val))
+            self.lang_combo.blockSignals(True)
+            self.lang_combo.setCurrentIndex(l_idx)
+            self.lang_combo.blockSignals(False)
+
+        if hasattr(self, "narrator_combo"):
+            n_val = str(getattr(proj.config, "narrator_preset", "none") or "none")
+            n_idx = max(0, self.narrator_combo.findData(n_val))
+            self.narrator_combo.blockSignals(True)
+            self.narrator_combo.setCurrentIndex(n_idx)
+            self.narrator_combo.blockSignals(False)
 
         # 4. Heal dummy 3.5s scenes if narration/timestamps exist
         if proj.state.scenes and len(proj.state.scenes) > 1:

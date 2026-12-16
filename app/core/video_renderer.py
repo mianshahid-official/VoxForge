@@ -278,6 +278,11 @@ class VideoRenderer:
             prev_end_frame = 0
             recent_still_paths: List[str] = []
 
+            narrator_ovl = getattr(cfg, "narrator_overlay_path", None)
+            has_narrator_ovl = bool(narrator_ovl and Path(narrator_ovl).is_file())
+            narrator_w = max(140, int(round(target_w * 0.18)))
+            seg_tasks = []
+
             for i, (sc, (asset_kind, asset_path)) in enumerate(zip(scenes, prepared_assets)):
                 start_sec = prev_end_frame / float(fps)
                 end_frame = max(prev_end_frame + 1, int(round(sc.end * fps))) if sc.end > 0 else (prev_end_frame + max(1, int(round(max(0.5, sc.duration) * fps))))
@@ -396,7 +401,27 @@ class VideoRenderer:
                 ]
                 overlay_path = getattr(sc, "overlay_video_path", None)
                 has_overlay = bool(overlay_path and Path(overlay_path).exists())
-                if has_overlay:
+                if asset_kind == "video" and has_narrator_ovl:
+                    extra_in = []
+                    fc_parts = [f"[0:v]{full_filter}[v0]"]
+                    cur_v = "v0"
+                    in_idx = 1
+                    if has_overlay:
+                        ovl_dec = ["-c:v", "libvpx-vp9"] if str(overlay_path).lower().endswith(".webm") else []
+                        extra_in.extend(ovl_dec + ["-i", str(overlay_path)])
+                        fc_parts.append(
+                            f"[{in_idx}:v]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease,"
+                            f"pad={target_w}:{target_h}:(ow-iw)/2:(oh-ih)/2:0x00000000,format=yuva420p,fps={fps}[vovl]"
+                        )
+                        fc_parts.append(f"[{cur_v}][vovl]overlay=x=0:y=0:shortest=1:format=auto[vov]")
+                        cur_v = "vov"
+                        in_idx += 1
+                    ox = "W-w-22" if (i % 3 != 1) else "22"
+                    extra_in.extend(["-c:v", "libvpx-vp9", "-ss", f"{start_sec:.3f}", "-t", f"{exact_dur:.3f}", "-i", str(narrator_ovl)])
+                    fc_parts.append(f"[{in_idx}:v]scale={narrator_w}:-1,format=yuva420p,setpts=PTS-STARTPTS[nhost]")
+                    fc_parts.append(f"[{cur_v}][nhost]overlay=x={ox}:y=H-h+8:shortest=0:eof_action=repeat,trim=duration={exact_dur:.6f},setpts=PTS-STARTPTS[vout]")
+                    seg_cmd = ["ffmpeg", "-y", "-i", eff_asset_path] + extra_in + ["-an", "-filter_complex", ";".join(fc_parts), "-map", "[vout]"] + common_enc
+                elif has_overlay:
                     ovl_dec = ["-c:v", "libvpx-vp9"] if str(overlay_path).lower().endswith(".webm") else []
                     ovl_fc = (
                         f"[0:v]{full_filter}[vbase];"
@@ -440,14 +465,34 @@ class VideoRenderer:
                     ] + common_enc
                 else:
                     seg_cmd = ["ffmpeg", "-y", "-loop", "1", "-t", f"{exact_dur:.6f}", "-i", eff_asset_path, "-vf", full_filter] + common_enc
-                proc = subprocess.run(seg_cmd, capture_output=True, text=True)
-                if proc.returncode != 0:
-                    raise RuntimeError(f"Failed encoding scene #{i+1} motion segment:\n{proc.stderr}")
-                seg_files.append(seg_file)
+                seg_tasks.append((i, seg_cmd, seg_file))
 
-                if progress_callback:
-                    pct = 5.0 + ((i + 1) / total_scenes) * 65.0
-                    progress_callback(round(pct, 1), f"Rendering camera motion: Scene {i+1}/{total_scenes} ({pct:.0f}%)")
+            def _run_seg(task_tuple):
+                idx_s, cmd_s, out_s = task_tuple
+                proc = subprocess.run(cmd_s, capture_output=True, text=True)
+                if proc.returncode != 0:
+                    raise RuntimeError(f"Failed encoding scene #{idx_s+1} motion segment:\n{proc.stderr}")
+                return out_s
+
+            seg_workers = 1 if (os.environ.get("VOXFORGE_USE_NVENC") == "1" or total_scenes <= 4) else 2
+            done_segs = 0
+            if seg_workers > 1:
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=seg_workers) as seg_pool:
+                    for sf in seg_pool.map(_run_seg, seg_tasks):
+                        seg_files.append(sf)
+                        done_segs += 1
+                        if progress_callback:
+                            pct = 5.0 + (done_segs / total_scenes) * 65.0
+                            progress_callback(round(pct, 1), f"Rendering camera motion: Scene {done_segs}/{total_scenes} ({pct:.0f}%)")
+            else:
+                for task_tuple in seg_tasks:
+                    sf = _run_seg(task_tuple)
+                    seg_files.append(sf)
+                    done_segs += 1
+                    if progress_callback:
+                        pct = 5.0 + (done_segs / total_scenes) * 65.0
+                        progress_callback(round(pct, 1), f"Rendering camera motion: Scene {done_segs}/{total_scenes} ({pct:.0f}%)")
 
             # Phase 2: Create concat list for seamless demuxer joining
             concat_txt = temp_dir / "concat_list.txt"
@@ -488,6 +533,7 @@ class VideoRenderer:
                         target_w=target_w,
                         target_h=target_h,
                         scenes=scenes,
+                        language=getattr(cfg, "language", "en"),
                     )
                     escaped_sub = escape_ffmpeg_filter_path(sub_file)
                     filter_chains.append(f"{current_v}ass='{escaped_sub}'[vfinal]")
