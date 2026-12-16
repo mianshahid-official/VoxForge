@@ -235,6 +235,7 @@ class MotionGraphicsEngine:
         fps: int = 24,
         language: str = "en",
     ) -> Dict[str, Any]:
+        """
         Sends narration, context, and visual style to Groq/Gemini and returns a
         self-contained {kind: 'custom_html', html: ...} spec rendered deterministically by Playwright.
         """
@@ -477,6 +478,7 @@ class MotionGraphicsEngine:
         fps: int = 24,
         language: str = "en",
     ) -> Dict[str, Any]:
+        """
         Sends narration, context, and visual style to Groq/Gemini and returns a
         self-contained {kind: 'custom_html', html: ...} spec rendered deterministically by Playwright.
         """
@@ -722,6 +724,7 @@ class MotionGraphicsEngine:
         fps: int = 24,
         language: str = "en",
     ) -> Dict[str, Any]:
+        """
         Sends narration, context, and visual style to Groq/Gemini and returns a
         self-contained {kind: 'custom_html', html: ...} spec rendered deterministically by Playwright.
         """
@@ -963,6 +966,7 @@ class MotionGraphicsEngine:
         fps: int = 24,
         language: str = "en",
     ) -> Dict[str, Any]:
+        """
         Sends narration, context, and visual style to Groq/Gemini and returns a
         self-contained {kind: 'custom_html', html: ...} spec rendered deterministically by Playwright.
         """

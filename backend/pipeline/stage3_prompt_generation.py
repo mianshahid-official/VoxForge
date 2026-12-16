@@ -177,9 +177,9 @@ class Stage3PromptGeneration:
         # Partition map/stickadox/motion scenes from still-image scenes
         map_scenes = [s for s in scenes_to_process if s.is_map_scene]
         stick_scenes = [s for s in scenes_to_process if not s.is_map_scene and s.is_stickadox_scene]
-        motion_scenes = [s for s in scenes_to_process if s.needs_image_prompt and s.is_motion_scene]
+        motion_scenes = [s for s in scenes_to_process if not s.is_map_scene and not s.is_stickadox_scene and s.is_motion_scene]
         overlay_scenes = [s for s in scenes_to_process if getattr(s, "overlay_specs", None)]
-        image_scenes = [s for s in scenes_to_process if s.needs_image_prompt]
+        image_scenes = [s for s in scenes_to_process if s.needs_image_prompt and not s.is_motion_scene]
 
         def _run_map_pipeline():
             if not map_scenes and not motion_scenes and not stick_scenes and not overlay_scenes:
