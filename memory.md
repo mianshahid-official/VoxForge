@@ -55,6 +55,23 @@
 - **Gemini-First 15/Batch & Direct Stage 3 Checkpoint Resume (`2026-12-16`):**
   - Added `HybridGeminiGroqEngine` (`backend/inference/engine.py`) with `20000` output token cap (`15` scenes/batch on Gemini, automatic fallback to Groq `950`-cap `2`/batch if Gemini keys exhaust) and `len(batch) * 450 + 300` headroom in `Stage3PromptGeneration._generate_batch_with_retry`; wired into `CloudJobWorker` (`app/ai/job_worker.py`) and `backend/modal_app.py`.
   - Added Stage 1/2/3 checkpoint auto-save (`ProjectManager.save_project` + `mark_job_in_progress` in `_on_job_analysis_ready` & `_on_job_scenes_streamed`, plus `batch_checkpoint_callback` per completed Stage 3 batch) and direct `"studio"` landing in `_load_project_from_dir` / `_check_project_recovery` so restarting mid-Stage 3 skips Stage 1 & Stage 2 and resumes directly at prompt expansion.
+- **Documentary Visual Director (`2026-12-17`):**
+  - Added `DirectorActor` and `DirectorShot` (`cinematic_scene`, `framed_archival`, `stickadox_stage`, `tactical_map`, `parchment_card`, `narrator_cue`) in `app/models/scene.py`.
+  - Created `backend/pipeline/documentary_director.py` (`DocumentaryDirector` + `build_cast_registry`) wired into `Stage2VisualStoryboard.execute()` so every beat gets a narration-matched shot sheet before Stage 3 runs.
+  - Fixed `app/core/map_engine.py` (`direct_map_spec_with_llm`) to prefer `mapcast` `basemap: "imperial_atlas"` when `map_style == "imperial_atlas"` instead of defaulting to OSM `geomap`.
+  - Fixed `backend/pipeline/stage3_prompt_generation.py` (`_do_stick`) to run real `StickadoxEngine` React scenes (driven by `director_shot`) before any custom HTML fallback, and added `framed_archival` study-frame compositing + `narrator_cue` positioning in `app/core/video_renderer.py`. Verified `62` tests passed + 1-min `DocumentaryDirector` test (`director_1min/directed_1min.json`).
+- **Ref-History 600-Frame Upgrades (`2026-12-17`):**
+  - Bundled 4K NASA satellite relief raster (`app/engines/mapcast/assets/earth_relief.jpg`) into `render_map_scene.mjs` (`renderWithImperialAtlas`) with Web Mercator projection + semi-transparent (`fill-opacity: 0.54`) faction overlays and minimal edge vignette.
+  - Disabled `stickadox_stage` for history/archival styles in `DocumentaryDirector`, added `lighting_mood` (`bright_gallery`, `warm_interior`, `dark_candlelight`), `frame_layout` (`single`, `single_with_bullets`, `dual_comparison`), and `bullets` to `DirectorShot` / `VideoRenderer`, enlarged `scholar_historian` (`0.18` -> `0.26`), and switched `MotionGraphicsEngine` archival cards to bright light-gallery parchment.
+  - Verified `62` tests passed (`18.74s`) + rendered 2-minute preview `projects/see_this_kid_full/director_2min/director_2min_preview.mp4` (`31` scenes, `120.6s`).
+- **6 Critical Security & Reliability Fixes (`2026-12-19`):**
+  1. `app/config/settings.py` + `.gitignore`: gitignored & untracked `config/user_settings.json`, made `load_settings()` read-only (keys stay in `.env`/user profile `~/.promptbeast/settings.json`), backed up corrupt files without overwriting, and made `save_settings()` atomic (`tempfile.mkstemp` + `os.replace`).
+  2. `backend/pipeline/stage3_prompt_generation.py`: fixed bare `config` reference (`cfg_obj = kwargs.get("config")`) and verified `0` undefined names across all 8 files in `backend/pipeline/` via `symtable`.
+  3. `app/core/asset_manager.py` + `app/ui/dialogs/multi_account_dialog.py`: added manifest-based binding (`download_manifest.json`), per-account download subfolders, strict `ValueError` on duplicates, and exact-scene missing reporting (never arrival-order or sequential shift).
+  4. `app/models/job.py` + `app/ai/job_worker.py` + `app/ui/main_window.py`: added `JobStatus.PARTIAL`; Stage 3 only emits `COMPLETED`/`100%` when all scenes succeed, clears `.unfinished_job.json` only on true success, and fixed `ProjectManager.mark_job_in_progress(project, job_id, stage, progress)` call sites.
+  5. `tests/test_scene_alignment_and_keys.py`: isolated with `tmp_path` + `monkeypatch` so real settings/profile files are never read or wiped.
+  6. `app/models/video_config.py` + `app/core/video_renderer.py` + `backend/pipeline/stage4_rendering.py`: added loud Placeholder QC Gate (`allow_placeholders: bool = False` default) blocking missing or placeholder scenes before every render path.
+  - Verified with `py_compile` + `tests/test_critical_fixes.py` + `tests/test_scene_alignment_and_keys.py` (`7 passed in 1.87s`; full suite had `78/81` prior to Fix 4 signature fix, with only 2 pre-existing unrelated failures).
 
 ## Standing Rules
 - Update `memory.md` after every user message and every assistant reply.

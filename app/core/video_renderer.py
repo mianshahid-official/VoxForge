@@ -170,6 +170,57 @@ class VideoRenderer:
         )
 
     @classmethod
+    def validate_assets_for_rendering(
+        cls,
+        scenes: List[VisualScene],
+        audio_path: Optional[str] = None,
+        allow_placeholders: bool = False,
+    ) -> Dict[str, Any]:
+        """
+        QC gate executed before every render path.
+        Rejects missing or placeholder assets loudly unless explicitly overridden.
+        """
+        errors: List[str] = []
+        warnings: List[str] = []
+        missing_scene_ids: List[str] = []
+
+        if not audio_path or not Path(audio_path).exists():
+            errors.append(f"Audio file missing or not found: {audio_path}")
+        if not scenes:
+            errors.append("Storyboard contains zero scenes.")
+
+        for sc in scenes:
+            vid_p = getattr(sc, "rendered_video_path", None) or getattr(sc, "map_video_path", None) or getattr(sc, "motion_video_path", None)
+            has_vid = bool(vid_p) and Path(vid_p).exists()
+            img_p = getattr(sc, "image_path", None)
+            has_img = bool(img_p) and Path(img_p).exists()
+            is_placeholder = bool(img_p) and "placeholder" in Path(img_p).name.lower()
+
+            if has_vid:
+                continue
+            if has_img and not is_placeholder:
+                continue
+            missing_scene_ids.append(sc.scene_id)
+
+        if missing_scene_ids:
+            msg = (
+                f"Render blocked by Placeholder QC Gate: {len(missing_scene_ids)} scene(s) have "
+                f"missing or placeholder assets: {', '.join(missing_scene_ids)}"
+            )
+            if allow_placeholders:
+                warnings.append(f"{msg} (Overridden by allow_placeholders=True).")
+            else:
+                errors.append(msg)
+
+        return {
+            "is_valid": len(errors) == 0,
+            "errors": errors,
+            "warnings": warnings,
+            "missing_count": len(missing_scene_ids),
+            "missing_scene_ids": missing_scene_ids,
+        }
+
+    @classmethod
     def render_video(
         cls,
         scenes: List[VisualScene],
@@ -212,6 +263,10 @@ class VideoRenderer:
             raise FileNotFoundError(f"Audio file not found: {audio_path}")
 
         cfg = settings or VideoRenderSettings()
+        allow_ph = bool(getattr(cfg, "allow_placeholders", False))
+        qc = cls.validate_assets_for_rendering(scenes, audio_path=audio_path, allow_placeholders=allow_ph)
+        if not qc["is_valid"]:
+            raise RuntimeError(" | ".join(qc["errors"]))
         
         # Robust aspect ratio resolution (handles enum, string, or tuple)
         ar = getattr(cfg, "aspect_ratio", AspectRatio.LANDSCAPE_16_9)
@@ -280,7 +335,7 @@ class VideoRenderer:
 
             narrator_ovl = getattr(cfg, "narrator_overlay_path", None)
             has_narrator_ovl = bool(narrator_ovl and Path(narrator_ovl).is_file())
-            narrator_w = max(140, int(round(target_w * 0.18)))
+            narrator_w = max(180, int(round(target_w * 0.26)))
             seg_tasks = []
 
             for i, (sc, (asset_kind, asset_path)) in enumerate(zip(scenes, prepared_assets)):
@@ -314,6 +369,82 @@ class VideoRenderer:
                     and prev_path is not None
                     and is_slider_wipe_scene(sc, prev_kind, exact_dur)
                 )
+
+                if asset_kind == "image" and getattr(sc, "is_framed_archival", False):
+                    try:
+                        from PIL import Image, ImageDraw, ImageFilter, ImageFont
+                        dshot = getattr(sc, "director_shot", None)
+                        cap = (getattr(dshot, "frame_caption", "") if dshot else "") or (sc.visual_subject or "")[:40]
+                        sub = (getattr(dshot, "frame_subtitle", "") if dshot else "") or ""
+                        mood = (getattr(dshot, "lighting_mood", "bright_gallery") if dshot else "bright_gallery") or "bright_gallery"
+                        layout = (getattr(dshot, "frame_layout", "single") if dshot else "single") or "single"
+                        bullets = list(getattr(dshot, "bullets", []) or []) if dshot else []
+                        sec_img = (getattr(dshot, "secondary_image_path", None) if dshot else None) or prev_path
+                        cap = cap.replace("→", "TO").replace("—", "-").upper()
+                        sub = sub.replace("→", "TO").replace("—", "-").upper()
+
+                        if mood == "dark_candlelight":
+                            base_rgb, cap_col, sub_col = (28, 22, 18), (242, 226, 188), (214, 182, 120)
+                        elif mood == "warm_interior":
+                            base_rgb, cap_col, sub_col = (118, 90, 62), (250, 242, 224), (228, 212, 180)
+                        else:
+                            base_rgb, cap_col, sub_col = (226, 221, 211), (43, 37, 32), (88, 76, 62)
+
+                        bg = Image.new("RGB", (target_w, target_h), base_rgb)
+                        draw = ImageDraw.Draw(bg)
+                        for yy in range(0, target_h, 4):
+                            delta = int(abs(yy - target_h // 2) * 0.03)
+                            draw.line([(0, yy), (target_w, yy)], fill=(max(0, base_rgb[0] - delta), max(0, base_rgb[1] - delta), max(0, base_rgb[2] - delta)), width=4)
+
+                        def _paste_framed(canvas_img, img_file, box):
+                            bx0, by0, bx1, by1 = box
+                            sh_l = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
+                            ImageDraw.Draw(sh_l).rectangle([(bx0 - 8, by0 - 6), (bx1 + 12, by1 + 14)], fill=(20, 16, 12, 85))
+                            sh_l = sh_l.filter(ImageFilter.GaussianBlur(12))
+                            out_c = Image.alpha_composite(canvas_img.convert("RGBA"), sh_l).convert("RGB")
+                            ImageDraw.Draw(out_c).rectangle([(bx0 - 9, by0 - 9), (bx1 + 9, by1 + 9)], fill=(250, 247, 240), outline=(140, 128, 108), width=3)
+                            im = Image.open(img_file).convert("RGB")
+                            fw, fh = bx1 - bx0, by1 - by0
+                            ir, fr = im.width / max(1, im.height), fw / max(1, fh)
+                            nw, nh = (int(fh * ir), fh) if ir > fr else (fw, int(fw / max(0.01, ir)))
+                            im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+                            cx, cy = (nw - fw) // 2, (nh - fh) // 2
+                            out_c.paste(im.crop((cx, cy, cx + fw, cy + fh)), (bx0, by0))
+                            return out_c
+
+                        try:
+                            f_cap = ImageFont.truetype("C:/Windows/Fonts/georgiab.ttf", max(20, int(target_h * 0.042)))
+                            f_sub = ImageFont.truetype("C:/Windows/Fonts/arialbd.ttf", max(14, int(target_h * 0.024)))
+                            f_bul = ImageFont.truetype("C:/Windows/Fonts/georgiab.ttf", max(18, int(target_h * 0.032)))
+                        except Exception:
+                            f_cap = ImageFont.load_default()
+                            f_sub = ImageFont.load_default()
+                            f_bul = ImageFont.load_default()
+
+                        if layout == "dual_comparison" and sec_img and Path(sec_img).exists():
+                            bg = _paste_framed(bg, eff_asset_path, (int(target_w * 0.16), int(target_h * 0.15), int(target_w * 0.48), int(target_h * 0.74)))
+                            bg = _paste_framed(bg, sec_img, (int(target_w * 0.52), int(target_h * 0.15), int(target_w * 0.84), int(target_h * 0.74)))
+                            draw = ImageDraw.Draw(bg)
+                        elif layout == "single_with_bullets" and bullets:
+                            bg = _paste_framed(bg, eff_asset_path, (int(target_w * 0.20), int(target_h * 0.14), int(target_w * 0.60), int(target_h * 0.75)))
+                            draw = ImageDraw.Draw(bg)
+                            bx = int(target_w * 0.64)
+                            for bi, btxt in enumerate(bullets[:3]):
+                                by = int(target_h * (0.28 + bi * 0.14))
+                                draw.text((bx, by), f"* {btxt.replace('→', 'TO')[:28]}", fill=cap_col, font=f_bul, anchor="lm")
+                        else:
+                            bg = _paste_framed(bg, eff_asset_path, (int(target_w * 0.23), int(target_h * 0.12), int(target_w * 0.77), int(target_h * 0.75)))
+                            draw = ImageDraw.Draw(bg)
+
+                        if cap:
+                            draw.text((target_w // 2, int(target_h * 0.065)), cap, fill=cap_col, font=f_cap, anchor="mm")
+                        if sub:
+                            draw.text((target_w // 2, int(target_h * 0.825)), sub, fill=sub_col, font=f_sub, anchor="mm")
+                        framed_png = temp_dir / f"framed_{i:04d}.png"
+                        bg.save(framed_png)
+                        eff_asset_path = str(framed_png)
+                    except Exception as _frm_err:
+                        print(f"[VideoRenderer] framed_archival render warning: {_frm_err}")
 
                 if asset_kind == "video":
                     base_filter = (
@@ -401,7 +532,13 @@ class VideoRenderer:
                 ]
                 overlay_path = getattr(sc, "overlay_video_path", None)
                 has_overlay = bool(overlay_path and Path(overlay_path).exists())
-                if asset_kind == "video" and has_narrator_ovl:
+                dshot = getattr(sc, "director_shot", None)
+                narr_cue = getattr(dshot, "narrator_cue", None) if dshot else None
+                want_narrator = has_narrator_ovl and (
+                    (asset_kind == "video" and (narr_cue is None or narr_cue.get("show", True)))
+                    or (getattr(sc, "is_framed_archival", False) and (narr_cue is None or narr_cue.get("show", True)))
+                )
+                if want_narrator:
                     extra_in = []
                     fc_parts = [f"[0:v]{full_filter}[v0]"]
                     cur_v = "v0"
@@ -416,11 +553,18 @@ class VideoRenderer:
                         fc_parts.append(f"[{cur_v}][vovl]overlay=x=0:y=0:shortest=1:format=auto[vov]")
                         cur_v = "vov"
                         in_idx += 1
-                    ox = "W-w-22" if (i % 3 != 1) else "22"
+                    cue_side = str((narr_cue or {}).get("side", "")).lower()
+                    if cue_side == "left":
+                        ox = "22"
+                    elif cue_side == "right":
+                        ox = "W-w-22"
+                    else:
+                        ox = "W-w-22" if (i % 3 != 1) else "22"
                     extra_in.extend(["-c:v", "libvpx-vp9", "-ss", f"{start_sec:.3f}", "-t", f"{exact_dur:.3f}", "-i", str(narrator_ovl)])
                     fc_parts.append(f"[{in_idx}:v]scale={narrator_w}:-1,format=yuva420p,setpts=PTS-STARTPTS[nhost]")
                     fc_parts.append(f"[{cur_v}][nhost]overlay=x={ox}:y=H-h+8:shortest=0:eof_action=repeat,trim=duration={exact_dur:.6f},setpts=PTS-STARTPTS[vout]")
-                    seg_cmd = ["ffmpeg", "-y", "-i", eff_asset_path] + extra_in + ["-an", "-filter_complex", ";".join(fc_parts), "-map", "[vout]"] + common_enc
+                    base_in = ["-i", eff_asset_path] if asset_kind == "video" else ["-loop", "1", "-t", f"{exact_dur:.6f}", "-i", eff_asset_path]
+                    seg_cmd = ["ffmpeg", "-y"] + base_in + extra_in + ["-an", "-filter_complex", ";".join(fc_parts), "-map", "[vout]"] + common_enc
                 elif has_overlay:
                     ovl_dec = ["-c:v", "libvpx-vp9"] if str(overlay_path).lower().endswith(".webm") else []
                     ovl_fc = (

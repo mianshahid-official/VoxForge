@@ -245,12 +245,13 @@ class MotionGraphicsEngine:
 
         is_archival = "century_old" in (style_id or "").lower()
         palette_rule = (
-            "ARCHIVAL SEPIA DOCUMENTARY PALETTE (matching century_old_photograph): "
-            "Use warm aged parchment (#F2E6CB -> #D5BE94) or warm dark wooden desk (#4B3B2A -> #2A1E13) backgrounds, "
-            "dark sepia ink (#23170D), archival crimson (#8C2D19), muted navy (#2B4C7E), and aged brass (#9A6B2F). "
-            "Use Georgia / Courier New fonts. NO neon cyan/blue sci-fi colors."
+            "BRIGHT LIGHT-GALLERY PARCHMENT PALETTE (matching ref-history documentary style): "
+            "ALWAYS use a bright light-grey/cream gallery backdrop (#E6E0D4 -> #D8D1C4) with a crisp warm parchment card (#F6EEDC, soft drop shadow, thin sepia border #8C7A60), "
+            "dark sepia ink (#23170D), archival crimson (#B93632) for highlights/circles/stamps, and muted brass (#9A6B2F). "
+            "PREFER clean documentary card layouts matching the narration: CalendarPage (month/year header + day grid + red circle on date), NumberedList (1..4 crisp items with checkmarks), ParchmentLetter (wax seal + lines), ClockDial (elapsed time), or LedgerTable (debts/enemies). "
+            "NEVER use dark black/brown full-screen backgrounds. Use Georgia / Courier New fonts."
             if is_archival
-            else f"Match visual style '{style_id or 'editorial_documentary'}' with cohesive high-contrast documentary colors."
+            else f"Match visual style '{style_id or 'editorial_documentary'}' with bright, high-contrast documentary colors."
         )
         system_prompt = (
             "You are a World-Class Documentary Motion Graphics & SVG Animation Designer (like Vox, Johnny Harris, and Stickadox).\n"
@@ -488,12 +489,13 @@ class MotionGraphicsEngine:
 
         is_archival = "century_old" in (style_id or "").lower()
         palette_rule = (
-            "ARCHIVAL SEPIA DOCUMENTARY PALETTE (matching century_old_photograph): "
-            "Use warm aged parchment (#F2E6CB -> #D5BE94) or warm dark wooden desk (#4B3B2A -> #2A1E13) backgrounds, "
-            "dark sepia ink (#23170D), archival crimson (#8C2D19), muted navy (#2B4C7E), and aged brass (#9A6B2F). "
-            "Use Georgia / Courier New fonts. NO neon cyan/blue sci-fi colors."
+            "BRIGHT LIGHT-GALLERY PARCHMENT PALETTE (matching ref-history documentary style): "
+            "ALWAYS use a bright light-grey/cream gallery backdrop (#E6E0D4 -> #D8D1C4) with a crisp warm parchment card (#F6EEDC, soft drop shadow, thin sepia border #8C7A60), "
+            "dark sepia ink (#23170D), archival crimson (#B93632) for highlights/circles/stamps, and muted brass (#9A6B2F). "
+            "PREFER clean documentary card layouts matching the narration: CalendarPage (month/year header + day grid + red circle on date), NumberedList (1..4 crisp items with checkmarks), ParchmentLetter (wax seal + lines), ClockDial (elapsed time), or LedgerTable (debts/enemies). "
+            "NEVER use dark black/brown full-screen backgrounds. Use Georgia / Courier New fonts."
             if is_archival
-            else f"Match visual style '{style_id or 'editorial_documentary'}' with cohesive high-contrast documentary colors."
+            else f"Match visual style '{style_id or 'editorial_documentary'}' with bright, high-contrast documentary colors."
         )
         system_prompt = (
             "You are a World-Class Documentary Motion Graphics & SVG Animation Designer (like Vox, Johnny Harris, and Stickadox).\n"
@@ -734,12 +736,13 @@ class MotionGraphicsEngine:
 
         is_archival = "century_old" in (style_id or "").lower()
         palette_rule = (
-            "ARCHIVAL SEPIA DOCUMENTARY PALETTE (matching century_old_photograph): "
-            "Use warm aged parchment (#F2E6CB -> #D5BE94) or warm dark wooden desk (#4B3B2A -> #2A1E13) backgrounds, "
-            "dark sepia ink (#23170D), archival crimson (#8C2D19), muted navy (#2B4C7E), and aged brass (#9A6B2F). "
-            "Use Georgia / Courier New fonts. NO neon cyan/blue sci-fi colors."
+            "BRIGHT LIGHT-GALLERY PARCHMENT PALETTE (matching ref-history documentary style): "
+            "ALWAYS use a bright light-grey/cream gallery backdrop (#E6E0D4 -> #D8D1C4) with a crisp warm parchment card (#F6EEDC, soft drop shadow, thin sepia border #8C7A60), "
+            "dark sepia ink (#23170D), archival crimson (#B93632) for highlights/circles/stamps, and muted brass (#9A6B2F). "
+            "PREFER clean documentary card layouts matching the narration: CalendarPage (month/year header + day grid + red circle on date), NumberedList (1..4 crisp items with checkmarks), ParchmentLetter (wax seal + lines), ClockDial (elapsed time), or LedgerTable (debts/enemies). "
+            "NEVER use dark black/brown full-screen backgrounds. Use Georgia / Courier New fonts."
             if is_archival
-            else f"Match visual style '{style_id or 'editorial_documentary'}' with cohesive high-contrast documentary colors."
+            else f"Match visual style '{style_id or 'editorial_documentary'}' with bright, high-contrast documentary colors."
         )
         system_prompt = (
             "You are a World-Class Documentary Motion Graphics & SVG Animation Designer (like Vox, Johnny Harris, and Stickadox).\n"
@@ -976,12 +979,13 @@ class MotionGraphicsEngine:
 
         is_archival = "century_old" in (style_id or "").lower()
         palette_rule = (
-            "ARCHIVAL SEPIA DOCUMENTARY PALETTE (matching century_old_photograph): "
-            "Use warm aged parchment (#F2E6CB -> #D5BE94) or warm dark wooden desk (#4B3B2A -> #2A1E13) backgrounds, "
-            "dark sepia ink (#23170D), archival crimson (#8C2D19), muted navy (#2B4C7E), and aged brass (#9A6B2F). "
-            "Use Georgia / Courier New fonts. NO neon cyan/blue sci-fi colors."
+            "BRIGHT LIGHT-GALLERY PARCHMENT PALETTE (matching ref-history documentary style): "
+            "ALWAYS use a bright light-grey/cream gallery backdrop (#E6E0D4 -> #D8D1C4) with a crisp warm parchment card (#F6EEDC, soft drop shadow, thin sepia border #8C7A60), "
+            "dark sepia ink (#23170D), archival crimson (#B93632) for highlights/circles/stamps, and muted brass (#9A6B2F). "
+            "PREFER clean documentary card layouts matching the narration: CalendarPage (month/year header + day grid + red circle on date), NumberedList (1..4 crisp items with checkmarks), ParchmentLetter (wax seal + lines), ClockDial (elapsed time), or LedgerTable (debts/enemies). "
+            "NEVER use dark black/brown full-screen backgrounds. Use Georgia / Courier New fonts."
             if is_archival
-            else f"Match visual style '{style_id or 'editorial_documentary'}' with cohesive high-contrast documentary colors."
+            else f"Match visual style '{style_id or 'editorial_documentary'}' with bright, high-contrast documentary colors."
         )
         system_prompt = (
             "You are a World-Class Documentary Motion Graphics & SVG Animation Designer (like Vox, Johnny Harris, and Stickadox).\n"

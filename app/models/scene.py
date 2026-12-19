@@ -59,6 +59,36 @@ class StoryContinuity(BaseModel):
     time_period: Optional[TimePeriodContinuity] = None
 
 
+class DirectorActor(BaseModel):
+    name: str = Field(default="")
+    preset: str = Field(default="narrator_male")
+    pose: str = Field(default="idle")
+    expression: str = Field(default="neutral")
+    position: str = Field(default="center")
+    role: str = Field(default="")
+
+
+class DirectorShot(BaseModel):
+    shot_type: str = Field(
+        default="cinematic_scene",
+        description="cinematic_scene | framed_archival | stickadox_stage | tactical_map | parchment_card",
+    )
+    visual_match_reason: str = Field(default="")
+    composition: str = Field(default="")
+    environment: str = Field(default="")
+    actors: List[DirectorActor] = Field(default_factory=list)
+    props: List[str] = Field(default_factory=list)
+    labels: List[str] = Field(default_factory=list)
+    map_focus: Dict[str, Any] = Field(default_factory=dict)
+    frame_caption: str = Field(default="")
+    frame_subtitle: str = Field(default="")
+    frame_layout: str = Field(default="single", description="single | single_with_bullets | dual_comparison")
+    bullets: List[str] = Field(default_factory=list, description="2-3 short trait bullets beside framed portrait")
+    lighting_mood: str = Field(default="bright_gallery", description="bright_gallery | warm_interior | dark_candlelight")
+    secondary_image_path: Optional[str] = Field(default=None, description="Optional second image for dual_comparison")
+    narrator_cue: Dict[str, Any] = Field(default_factory=lambda: {"show": False, "side": "left"})
+
+
 class VisualScene(BaseModel):
     scene_id: str = Field(..., description="Unique formatted scene identifier, e.g. '001'")
     start: float = Field(..., ge=0.0, description="Start timestamp in seconds")
@@ -90,6 +120,7 @@ class VisualScene(BaseModel):
     stickadox_video_path: Optional[str] = Field(default=None, description="Absolute path to rendered Stickadox animation .mp4 on disk")
     overlay_specs: List[Dict[str, Any]] = Field(default_factory=list, description="Layered alpha-overlay specs composited over base image or map")
     overlay_video_path: Optional[str] = Field(default=None, description="Absolute path to rendered transparent overlay .webm/.mov on disk")
+    director_shot: Optional[DirectorShot] = Field(default=None, description="Pre-Stage 3 DocumentaryDirector shot blueprint")
     continuity_tags: List[str] = Field(default_factory=list, description="Referenced recurring character/location/object tags")
     source_narrative_beat_ids: List[str] = Field(default_factory=list, description="IDs of source narrative beats")
     source_visual_beat_ids: List[str] = Field(default_factory=list, description="IDs of source visual beats")
@@ -127,8 +158,15 @@ class VisualScene(BaseModel):
         return self.visual_modality == "stickadox_scene" or bool(self.stickadox_spec) or bool(self.stickadox_video_path)
 
     @property
+    def is_framed_archival(self) -> bool:
+        return (
+            self.visual_modality == "framed_archival"
+            or (self.director_shot is not None and self.director_shot.shot_type == "framed_archival")
+        )
+
+    @property
     def needs_image_prompt(self) -> bool:
-        return not self.is_map_scene and not self.is_stickadox_scene
+        return not self.is_map_scene and not self.is_stickadox_scene and not self.is_motion_scene
 
     @property
     def needs_still_image_export(self) -> bool:

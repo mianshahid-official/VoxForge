@@ -136,7 +136,9 @@ class CloudJobWorker(QThread):
                 preferred_duration=self.request.preferred_duration,
                 max_duration=self.request.max_duration,
                 batch_size=self.request.batch_size,
-                model_name=model_name
+                model_name=model_name,
+                animation_ratio=float(getattr(self.request, "animation_ratio", 0.0) or 0.0),
+                language=str(getattr(self.request, "language", "en") or "en"),
             )
 
             # -------------------------------------------------------------
@@ -305,34 +307,50 @@ class CloudJobWorker(QThread):
                 )
             self.scenes_streamed.emit(list(final_scenes))
 
-            error_count = sum(1 for s in final_scenes if getattr(s, "generation_status", "") == "error" or not (s.prompt and s.prompt.strip()))
+            def _scene_failed(sc) -> bool:
+                if getattr(sc, "generation_status", "") == "error":
+                    return True
+                if getattr(sc, "needs_still_image_export", True):
+                    p_txt = (getattr(sc, "prompt", "") or "").strip()
+                    if not p_txt or p_txt.startswith("[Prompt Generation Skipped") or p_txt.startswith("[Planned Visual Shot"):
+                        return True
+                return False
+
+            failed_ids = [s.scene_id for s in final_scenes if _scene_failed(s)]
+            error_count = len(failed_ids)
             success_count = len(final_scenes) - error_count
 
             if error_count > 0:
-                summary_msg = f"Generation finished: {success_count}/{len(final_scenes)} prompts ready ({error_count} need retry - highlighted in red)."
+                failed_preview = ", ".join(failed_ids[:20]) + ("..." if error_count > 20 else "")
+                final_status = JobStatus.PARTIAL
+                final_stage = JobStage.FAILED
+                final_pct = round(min(99.0, (success_count / max(1, len(final_scenes))) * 99.0), 1)
+                summary_msg = (
+                    f"Partial completion: {success_count}/{len(final_scenes)} scenes ready; "
+                    f"{error_count} failed scene(s) need retry: {failed_preview}"
+                )
             else:
+                final_status = JobStatus.COMPLETED
+                final_stage = JobStage.COMPLETED
+                final_pct = 100.0
                 summary_msg = f"Generation completed successfully! {len(final_scenes)} style-compliant scene prompts ready."
 
             # -------------------------------------------------------------
-            # FINISHED (Ready for Stage 4 Image Assignment & Local Video Rendering)
+            # FINISHED (COMPLETED only when every scene succeeded)
             # -------------------------------------------------------------
-            self.progress_updated.emit(ProgressInfo(
-                stage=JobStage.COMPLETED,
-                status=JobStatus.COMPLETED,
-                progress_percentage=100.0,
-                message=summary_msg
-            ))
+            final_progress = ProgressInfo(
+                stage=final_stage,
+                status=final_status,
+                progress_percentage=final_pct,
+                message=summary_msg,
+            )
+            self.progress_updated.emit(final_progress)
 
             response = JobStatusResponse(
                 job_id=self.job_id,
-                status=JobStatus.COMPLETED,
-                stage=JobStage.COMPLETED,
-                progress=ProgressInfo(
-                    stage=JobStage.COMPLETED,
-                    status=JobStatus.COMPLETED,
-                    progress_percentage=100.0,
-                    message=summary_msg
-                ),
+                status=final_status,
+                stage=final_stage,
+                progress=final_progress,
                 analysis=analysis,
                 scenes=final_scenes
             )

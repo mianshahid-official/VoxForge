@@ -42,6 +42,7 @@ class JobStage(str, Enum):
 class JobStatus(str, Enum):
     QUEUED = "queued"
     RUNNING = "running"
+    PARTIAL = "partial"
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"

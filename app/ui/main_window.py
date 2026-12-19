@@ -2296,7 +2296,9 @@ class MainWindow(QMainWindow):
             preferred_duration=self.project.config.preferred_duration,
             max_duration=self.project.config.max_duration,
             batch_size=self.settings.default_batch_size,
-            model_name=self.settings.default_model
+            model_name=self.settings.default_model,
+            animation_ratio=float(getattr(self.project.config, "animation_ratio", 0.0) or 0.0),
+            language=str(getattr(self.project.config, "language", "en") or "en"),
         )
 
         self.start_gen_btn.setEnabled(False)
@@ -2569,7 +2571,9 @@ class MainWindow(QMainWindow):
             preferred_duration=self.project.config.preferred_duration,
             max_duration=self.project.config.max_duration,
             batch_size=self.settings.default_batch_size,
-            model_name=self.settings.default_model
+            model_name=self.settings.default_model,
+            animation_ratio=float(getattr(self.project.config, "animation_ratio", 0.0) or 0.0),
+            language=str(getattr(self.project.config, "language", "en") or "en"),
         )
 
         # Phase 2: Generate prompts scene-by-scene with strict adherence to active_style
@@ -2772,8 +2776,10 @@ class MainWindow(QMainWindow):
                 total_cnt = max(1, len(scenes))
                 done_cnt = sum(1 for s in scenes if not PromptGridWidget.is_failed_or_incomplete_scene(s))
                 pct = round(35.0 + (done_cnt / total_cnt) * 60.0, 1)
+                job_id = getattr(getattr(self, "active_job_worker", None), "job_id", "") or "stage3"
                 ProjectManager.mark_job_in_progress(
-                    self.project.project_dir,
+                    self.project,
+                    job_id,
                     f"Stage 3: Expanding Prompts ({done_cnt}/{total_cnt})",
                     pct,
                 )
@@ -2886,8 +2892,10 @@ class MainWindow(QMainWindow):
         if getattr(self.project, "project_dir", None):
             try:
                 ProjectManager.save_project(self.project)
+                job_id = getattr(getattr(self, "active_job_worker", None), "job_id", "") or "stage1"
                 ProjectManager.mark_job_in_progress(
-                    self.project.project_dir,
+                    self.project,
+                    job_id,
                     "Stage 1 Complete: Story Bibles Ready",
                     25.0,
                 )
@@ -3025,15 +3033,38 @@ class MainWindow(QMainWindow):
             except Exception as e:
                 print(f"[ProjectManager] Save notice: {e}")
 
-            ProjectManager.clear_job_in_progress(self.project)
+            # Clear recovery marker ONLY on true 100% success across all scenes
+            failed_ids = [
+                s.scene_id for s in resp.scenes
+                if getattr(s, "generation_status", "") == "error"
+                or (
+                    getattr(s, "needs_still_image_export", True)
+                    and (
+                        not (s.prompt and s.prompt.strip())
+                        or s.prompt.strip().startswith("[Prompt Generation Skipped")
+                        or s.prompt.strip().startswith("[Planned Visual Shot")
+                    )
+                )
+            ]
+            error_count = len(failed_ids)
+            is_true_success = (error_count == 0 and getattr(resp, "status", JobStatus.COMPLETED) == JobStatus.COMPLETED)
+            if is_true_success:
+                ProjectManager.clear_job_in_progress(self.project)
+            else:
+                ProjectManager.mark_job_in_progress(
+                    self.project,
+                    getattr(resp, "job_id", "") or "stage3_partial",
+                    f"Stage 3 Partial: {error_count} failed scene(s) need retry ({', '.join(failed_ids[:10])})",
+                    round(min(99.0, ((len(resp.scenes) - error_count) / max(1, len(resp.scenes))) * 99.0), 1),
+                )
 
-            # Elegant Non-Modal In-App Success Banner (Prevents any modal focus collapse)
-            error_count = sum(1 for s in resp.scenes if getattr(s, "generation_status", "") == "error" or not (s.prompt and s.prompt.strip()))
+            # Elegant Non-Modal In-App Status Banner
             if error_count > 0:
+                failed_preview = ", ".join(failed_ids[:12]) + ("..." if error_count > 12 else "")
                 self.plan_summary_lbl.setText(
-                    f"⚠️ <b>Generation Complete with Retries Needed!</b> &nbsp;|&nbsp; "
+                    f"⚠️ <b>Generation Incomplete — Retries Needed</b> &nbsp;|&nbsp; "
                     f"<span style='color: #FF4B4B;'>{len(resp.scenes) - error_count}/{len(resp.scenes)} Prompts Ready</span> &nbsp;|&nbsp; "
-                    f"<span style='color: #EF4444;'>{error_count} Scene(s) Skipped (click 'Retry Prompt' in red below)</span> &nbsp;|&nbsp; "
+                    f"<span style='color: #EF4444;'>Failed ({error_count}): {failed_preview}</span> &nbsp;|&nbsp; "
                     f"<span style='color: #38BDF8;'>Saved to {p_dir.name}</span>"
                 )
             else:
@@ -3344,6 +3375,8 @@ class MainWindow(QMainWindow):
             max_duration=self.project.config.max_duration,
             batch_size=self.settings.default_batch_size,
             model_name=target_model,
+            animation_ratio=float(getattr(self.project.config, "animation_ratio", 0.0) or 0.0),
+            language=str(getattr(self.project.config, "language", "en") or "en"),
         )
 
         self.start_gen_btn.setEnabled(False)

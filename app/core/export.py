@@ -271,7 +271,7 @@ class StoryboardExporter:
         lines = []
         seq_idx = 0
         for sc in scenes:
-            if sc.is_map_scene or sc.is_stickadox_scene:
+            if not getattr(sc, "needs_still_image_export", True):
                 continue
             raw = sc.prompt.strip() if sc.prompt else (sc.visual_subject or "")
             clean_p = cls.clean_prompt_single_line(raw)

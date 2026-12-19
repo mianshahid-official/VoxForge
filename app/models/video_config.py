@@ -108,4 +108,5 @@ class VideoRenderSettings(BaseModel):
     tts_config: TTSConfig = Field(default_factory=TTSConfig)
     narrator_overlay_path: Optional[str] = None
     language: str = "en"
+    allow_placeholders: bool = False
     output_filename: str = "final_video.mp4"

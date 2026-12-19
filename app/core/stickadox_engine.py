@@ -393,12 +393,28 @@ class StickadoxEngine:
             f"Valid expressions: {', '.join(VALID_EXPRESSIONS)}\n"
             f"Valid sfxEvents presets: {', '.join(VALID_SFX)}\n"
         )
+        dir_ctx = ""
+        dshot = getattr(scene, "director_shot", None)
+        if dshot is not None:
+            actors_s = ", ".join(
+                f"{a.name} ({a.preset}, pose={a.pose}, expr={a.expression}, pos={a.position})"
+                for a in (getattr(dshot, "actors", None) or [])
+            )
+            labels_s = ", ".join(getattr(dshot, "labels", None) or [])
+            props_s = ", ".join(getattr(dshot, "props", None) or [])
+            dir_ctx = (
+                f"Director Composition: {dshot.composition}\n"
+                f"Director Actors: {actors_s}\n"
+                f"Director Props: {props_s}\n"
+                f"Director Labels: {labels_s}\n"
+            )
         user_prompt = (
             f"Scene ({scene.duration:.2f}s)\n"
             f"Story Context: {(story_context or '')[:400]}\n"
             f"Narration: {scene.narration_excerpt}\n"
             f"Visual Subject: {scene.visual_subject}\n"
             f"Visual Description: {scene.visual_description}\n"
+            f"{dir_ctx}"
             "Return JSON with keys: template, environment, particleMode, timeBadge, calloutText, characters, tracks, hudConfig, povConfig, splitConfig, shakeAt, sfxEvents."
         )
         try:

@@ -321,6 +321,7 @@ class MapEngine:
         engine=None,
         language: str = "en",
         map_style: str = "imperial_atlas",
+        strict_imperial: bool = False,
     ) -> Dict[str, Any]:
         """
         Uses Groq (via `engine`) with a dedicated Map Director prompt tailored to
@@ -332,12 +333,18 @@ class MapEngine:
             return cls.infer_map_spec(scene)
 
         dur = max(1.5, float(scene.duration or 5.0))
+        prefer_imperial = (map_style or "imperial_atlas").lower() == "imperial_atlas"
+        engine_rule = (
+            "2. MANDATORY: ALWAYS output `\"engine\": \"mapcast\"` with `\"basemap\": \"imperial_atlas\"`. NEVER output `geomap`.\n"
+            if prefer_imperial
+            else "2. Choose `geomap` whenever the visual describes: arrows/invasions/migrations, rivers/straits/borders, ships/trains/trade routes, explosions/strikes, or a year/event banner.\n"
+        )
         system_prompt = (
             "You are a Master Historical & Documentary Map Animation Director.\n"
             "You direct two map rendering engines: `mapcast` and `geomap`. Output ONLY valid JSON.\n\n"
             "STRICT QUALITY RULES:\n"
             "1. NEVER produce a static or unlabeled map. Every scene MUST have active camera motion AND clear visible highlights, arrows, pins, or labels.\n"
-            "2. Choose `geomap` whenever the visual describes: arrows/invasions/migrations, rivers/straits/borders, ships/trains/trade routes, explosions/strikes, or a year/event banner.\n"
+            f"{engine_rule}"
             "   `geomap` JSON schema:\n"
             "   {\n"
             '     "engine": "geomap", "theme": "oldatlas",\n'
@@ -365,6 +372,9 @@ class MapEngine:
             "     - Additional country: '#8B4513' (Burnt Sienna)\n"
             "   CRITICAL for `mapcast`: `country` MUST be a real modern Natural Earth country name (e.g. 'Botswana', 'Zimbabwe', 'South Africa', 'Taiwan', 'Philippines', 'United Kingdom'), NEVER a vague region like 'Southern Africa' or 'Zululand' (put historical/regional names in `label` instead!). NEVER use `camera: \"static\"` or `\"push-in\"`; always use `\"fly\"` (2+ countries), `\"zoom-in\"` (1 country), or `\"globe\"`."
         )
+        dir_hint = ""
+        if getattr(scene, "director_shot", None) and getattr(scene.director_shot, "map_focus", None):
+            dir_hint = f"Director Map Focus: {json.dumps(scene.director_shot.map_focus)}\n"
         user_prompt = (
             f"Scene ID: #{scene.scene_id} (Duration: {dur:.2f}s)\n"
             f"Visual Style: {style_name}\n"
@@ -373,7 +383,8 @@ class MapEngine:
             f"Target Display Language: {language}\n"
             f"Visual Subject: {scene.visual_subject}\n"
             f"Visual Description: {scene.visual_description}\n"
-            f"Environment: {scene.environment}\n\n"
+            f"Environment: {scene.environment}\n"
+            f"{dir_hint}\n"
             "Direct the exact JSON spec for this map scene now."
         )
         try:
@@ -385,6 +396,27 @@ class MapEngine:
             )
             parsed = engine.repair_and_parse_json(raw)
             if isinstance(parsed, dict) and parsed.get("engine") in ("mapcast", "geomap"):
+                enforce_imp = strict_imperial or (getattr(scene, "director_shot", None) is not None and prefer_imperial)
+                if enforce_imp and parsed.get("engine") == "geomap":
+                    d_countries = []
+                    if getattr(scene, "director_shot", None) and getattr(scene.director_shot, "map_focus", None):
+                        d_countries = list(scene.director_shot.map_focus.get("countries") or [])
+                    if not d_countries:
+                        inferred_hl = cls.infer_map_spec(scene).get("highlights") or []
+                        d_countries = [h.get("country") for h in inferred_hl if isinstance(h, dict) and h.get("country")] or ["Mongolia"]
+                    palette = ["#B93632", "#6F3B6E", "#C88F36", "#A8894B", "#8B4513"]
+                    parsed = {
+                        "engine": "mapcast",
+                        "basemap": "imperial_atlas",
+                        "camera": "fly" if len(d_countries) >= 2 else "zoom-in",
+                        "effects": {"grade": "muted", "vignette": 0.45, "borders": True},
+                        "highlights": [
+                            {"country": cn, "label": cn.upper(), "style": "solid", "color": palette[idx % len(palette)], "capital": idx == 0}
+                            for idx, cn in enumerate(d_countries[:4])
+                        ],
+                    }
+                elif prefer_imperial and parsed.get("engine") == "mapcast":
+                    parsed["basemap"] = "imperial_atlas"
                 return cls.normalize_map_spec(parsed, scene)
         except Exception as e:
             print(f"[MapEngine] Groq map direction fallback for scene #{scene.scene_id}: {e}")

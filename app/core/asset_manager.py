@@ -1,14 +1,16 @@
 """
 Image Asset Manager for scanning, auto-matching, and binding generated images to scenes.
 """
+import json
 import re
 from pathlib import Path
-from typing import List, Dict, Optional, Tuple
+from typing import Any, List, Dict, Optional, Tuple
 from PIL import Image
 from app.models.scene import VisualScene
 
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+MANIFEST_FILENAME = "download_manifest.json"
 
 
 def natural_sort_key(p: Path) -> list:
@@ -56,7 +58,203 @@ def extract_scene_number_from_filename(filename: str) -> int:
 
 
 class AssetManager:
-    """Discovers generated images, auto-extracts zip batches with sequential numbering, and binds them to scenes."""
+    """Discovers generated images, auto-extracts zip batches using a deterministic manifest, and binds them to scenes."""
+
+    @classmethod
+    def write_download_manifest(cls, target_dir: Path, entries: List[Dict[str, Any]]) -> Path:
+        """
+        Records each account's assigned 1-based prompt range [start, end] BEFORE download.
+        Validates that ranges do not overlap or duplicate.
+        """
+        target_dir = Path(target_dir)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        seen_ranges: List[Tuple[int, int, str]] = []
+        normalized: List[Dict[str, Any]] = []
+        for entry in entries:
+            acc = str(entry.get("account") or "").strip()
+            start = int(entry["start"])
+            end = int(entry["end"])
+            if start < 1 or end < start:
+                raise ValueError(f"Invalid manifest range for {acc or 'account'}: [{start}, {end}]")
+            for s0, e0, a0 in seen_ranges:
+                if not (end < s0 or start > e0):
+                    raise ValueError(
+                        f"Overlapping manifest prompt ranges: {acc} [{start}-{end}] overlaps {a0} [{s0}-{e0}]"
+                    )
+            seen_ranges.append((start, end, acc))
+            normalized.append({
+                "account": acc,
+                "start": start,
+                "end": end,
+                "count": end - start + 1,
+                "download_dir": str(entry.get("download_dir") or (target_dir / acc)),
+            })
+        normalized.sort(key=lambda e: e["start"])
+        manifest_path = target_dir / MANIFEST_FILENAME
+        manifest_path.write_text(json.dumps({"version": 1, "batches": normalized}, indent=2), encoding="utf-8")
+        return manifest_path
+
+    @classmethod
+    def load_download_manifest(cls, target_dir: Path) -> Optional[List[Dict[str, Any]]]:
+        """Loads download_manifest.json from target_dir (or its parent) if present."""
+        target_dir = Path(target_dir)
+        for cand in (target_dir / MANIFEST_FILENAME, target_dir.parent / MANIFEST_FILENAME):
+            if cand.is_file():
+                data = json.loads(cand.read_text(encoding="utf-8"))
+                batches = data.get("batches") if isinstance(data, dict) else data
+                if isinstance(batches, list) and batches:
+                    return batches
+        return None
+
+    @classmethod
+    def bind_by_manifest(
+        cls,
+        scenes: List[VisualScene],
+        images_folder: str,
+        manifest: Optional[List[Dict[str, Any]]] = None,
+        maps_folder: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Deterministically binds multi-account downloads strictly by manifest prompt range.
+        - Never relies on arrival order, zip mtime, or filename order across accounts.
+        - Duplicate global prompt numbers raise ValueError visibly (never silently overwrite).
+        - Missing prompt numbers are reported against their exact scene_id (never filled
+          by the next sequential image).
+        """
+        img_root = Path(images_folder)
+        batches = manifest if manifest is not None else cls.load_download_manifest(img_root)
+        if not batches:
+            raise ValueError(f"No download manifest found in '{img_root}'.")
+
+        still_scenes = [s for s in scenes if getattr(s, "needs_still_image_export", True)]
+        prompt_to_scene: Dict[int, VisualScene] = {idx + 1: s for idx, s in enumerate(still_scenes)}
+
+        global_files: Dict[int, Path] = {}
+        duplicates: List[Tuple[int, str, str]] = []
+
+        import zipfile, tempfile, shutil
+        for batch in batches:
+            acc = str(batch.get("account") or "").strip()
+            start = int(batch["start"])
+            end = int(batch["end"])
+            b_dir = Path(batch.get("download_dir") or (img_root / acc))
+            if not b_dir.exists() and (img_root / acc).exists():
+                b_dir = img_root / acc
+            if not b_dir.exists():
+                continue
+
+            # Extract any zips inside this account's own directory first
+            for zp in sorted(b_dir.glob("*.zip")):
+                if zp.name.endswith(".zip.extracted"):
+                    continue
+                with tempfile.TemporaryDirectory() as td:
+                    with zipfile.ZipFile(zp, "r") as zf:
+                        zf.extractall(td)
+                    for extracted in sorted(Path(td).rglob("*"), key=natural_sort_key):
+                        if extracted.is_file() and extracted.suffix.lower() in IMAGE_EXTENSIONS:
+                            dest = b_dir / extracted.name
+                            if dest.exists():
+                                dup_n = extract_scene_number_from_filename(extracted.name)
+                                raise ValueError(
+                                    f"Duplicate image '{extracted.name}' (prompt #{dup_n}) in {acc} batch [{start}-{end}]."
+                                )
+                            shutil.copy2(extracted, dest)
+                archive_dir = b_dir / ".extracted_zips"
+                archive_dir.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(zp), str(archive_dir / zp.name))
+
+            acc_files = [
+                f for f in sorted(b_dir.iterdir(), key=natural_sort_key)
+                if f.is_file() and f.suffix.lower() in IMAGE_EXTENSIONS
+                and not f.name.lower().startswith(("000_thumb", "thumb", "cover"))
+                and "thumbnail" not in f.name.lower()
+            ]
+            for f in acc_files:
+                raw_num = extract_scene_number_from_filename(f.name)
+                if raw_num <= 0:
+                    raise ValueError(
+                        f"Cannot determine prompt number for '{f.name}' in {acc} batch [{start}-{end}]."
+                    )
+                if start <= raw_num <= end:
+                    global_num = raw_num
+                elif 1 <= raw_num <= (end - start + 1):
+                    global_num = start + raw_num - 1
+                else:
+                    raise ValueError(
+                        f"Image '{f.name}' (#{raw_num}) in {acc} falls outside manifest range [{start}-{end}]."
+                    )
+
+                if global_num in global_files:
+                    duplicates.append((global_num, str(global_files[global_num]), str(f)))
+                else:
+                    global_files[global_num] = f
+
+        if duplicates:
+            details = "; ".join(f"#{n}: '{p1}' vs '{p2}'" for n, p1, p2 in duplicates)
+            raise ValueError(f"Duplicate prompt numbers detected in manifest binding: {details}")
+
+        maps_dir = Path(maps_folder) if maps_folder else (img_root.parent / "maps")
+        stickadox_dir = maps_dir.parent / "stickadox"
+        motion_dir = maps_dir.parent / "motion"
+        updated_scenes: List[VisualScene] = []
+        bound_count = 0
+        missing_scene_ids: List[str] = []
+        missing_prompt_numbers: List[int] = []
+
+        still_idx = 0
+        for sc in scenes:
+            sc_copy = sc.model_copy(deep=True)
+            if sc_copy.is_stickadox_scene:
+                if not (sc_copy.stickadox_video_path and Path(sc_copy.stickadox_video_path).exists()):
+                    if stickadox_dir.exists():
+                        for cand in (stickadox_dir / f"stickadox_{sc_copy.scene_id}.mp4", stickadox_dir / f"{sc_copy.scene_id}.mp4"):
+                            if cand.exists():
+                                sc_copy.stickadox_video_path = str(cand.resolve())
+                                break
+                if sc_copy.stickadox_video_path and Path(sc_copy.stickadox_video_path).exists():
+                    bound_count += 1
+                updated_scenes.append(sc_copy)
+                continue
+            if sc_copy.is_map_scene:
+                if not (sc_copy.map_video_path and Path(sc_copy.map_video_path).exists()):
+                    if maps_dir.exists():
+                        for cand in (maps_dir / f"scene_{sc_copy.scene_id}.mp4", maps_dir / f"{sc_copy.scene_id}.mp4"):
+                            if cand.exists():
+                                sc_copy.map_video_path = str(cand.resolve())
+                                break
+                if sc_copy.map_video_path and Path(sc_copy.map_video_path).exists():
+                    bound_count += 1
+                updated_scenes.append(sc_copy)
+                continue
+            if sc_copy.is_motion_scene:
+                if not (sc_copy.motion_video_path and Path(sc_copy.motion_video_path).exists()):
+                    if motion_dir.exists():
+                        for cand in (motion_dir / f"motion_{sc_copy.scene_id}.mp4", motion_dir / f"{sc_copy.scene_id}.mp4"):
+                            if cand.exists():
+                                sc_copy.motion_video_path = str(cand.resolve())
+                                break
+                if sc_copy.motion_video_path and Path(sc_copy.motion_video_path).exists():
+                    bound_count += 1
+                updated_scenes.append(sc_copy)
+                continue
+
+            still_idx += 1
+            if still_idx in global_files:
+                sc_copy.image_path = str(global_files[still_idx].resolve())
+                bound_count += 1
+            else:
+                sc_copy.image_path = None
+                missing_scene_ids.append(sc_copy.scene_id)
+                missing_prompt_numbers.append(still_idx)
+            updated_scenes.append(sc_copy)
+
+        return {
+            "scenes": updated_scenes,
+            "bound_count": bound_count,
+            "missing_scene_ids": missing_scene_ids,
+            "missing_prompt_numbers": missing_prompt_numbers,
+            "duplicate_numbers": duplicates,
+        }
 
     @classmethod
     def get_highest_scene_number_in_folder(cls, target_dir: Path) -> int:
@@ -65,6 +263,9 @@ class AssetManager:
         Returns 0 if no valid numbered images exist.
         """
         if not target_dir.exists() or not target_dir.is_dir():
+            return 0
+        if cls.load_download_manifest(target_dir) is not None:
+            # Never flatten account subfolders when a manifest governs prompt ranges.
             return 0
 
         highest = 0
@@ -92,6 +293,9 @@ class AssetManager:
         """
         import shutil
         if not target_dir.exists() or not target_dir.is_dir():
+            return 0
+        if cls.load_download_manifest(target_dir) is not None:
+            # Never flatten account subfolders when a manifest governs prompt ranges.
             return 0
 
         subdirs = [
@@ -317,6 +521,16 @@ class AssetManager:
         """
         if not scenes:
             return scenes, 0
+
+        manifest = cls.load_download_manifest(Path(images_folder)) if images_folder else None
+        if manifest is not None:
+            res = cls.bind_by_manifest(scenes, images_folder, manifest=manifest, maps_folder=maps_folder)
+            if res["missing_scene_ids"]:
+                print(
+                    f"[AssetManager] WARNING: {len(res['missing_scene_ids'])} scene(s) missing images "
+                    f"(not filled sequentially): {', '.join(res['missing_scene_ids'][:20])}"
+                )
+            return res["scenes"], res["bound_count"]
 
         image_files = cls.scan_folder_for_images(images_folder) if images_folder else []
         maps_dir = Path(maps_folder) if maps_folder else (Path(images_folder).parent / "maps" if images_folder else None)

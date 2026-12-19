@@ -27,6 +27,8 @@ class JobCreateRequest(BaseModel):
     batch_size: int = 10
     model_name: str = "qwen/qwen3.8-27b"
     aspect_ratio: str = "16:9"
+    animation_ratio: float = 0.0
+    language: str = "en"
 
     def to_config(self) -> ProjectConfig:
         return ProjectConfig(
@@ -40,6 +42,8 @@ class JobCreateRequest(BaseModel):
             min_duration=self.min_duration,
             preferred_duration=self.preferred_duration,
             max_duration=self.max_duration,
+            animation_ratio=self.animation_ratio,
+            language=self.language,
         )
 
 

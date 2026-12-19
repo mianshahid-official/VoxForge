@@ -204,8 +204,9 @@ class Stage3PromptGeneration:
             if story_intelligence and getattr(story_intelligence, "story_bible", None):
                 story_ctx = str(story_intelligence.story_bible.get("logline", "") or "")
             style_label = getattr(style_preset, "name", None) or visual_style_id
-            target_lang = str(kwargs.get("language") or (getattr(config, "language", "en") if config else "en") or "en")
-            target_map_style = str(kwargs.get("map_style") or (getattr(config, "map_style", "imperial_atlas") if config else "imperial_atlas") or "imperial_atlas")
+            cfg_obj = kwargs.get("config")
+            target_lang = str(kwargs.get("language") or (getattr(cfg_obj, "language", "en") if cfg_obj else "en") or "en")
+            target_map_style = str(kwargs.get("map_style") or (getattr(cfg_obj, "map_style", "imperial_atlas") if cfg_obj else "imperial_atlas") or "imperial_atlas")
             from concurrent.futures import ThreadPoolExecutor
 
             def _do_maps():
@@ -359,29 +360,28 @@ class Stage3PromptGeneration:
             def _do_stick():
                 if not stick_scenes:
                     return
-                if _run_custom_html_scenes(stick_scenes, target_stick_dir, is_stickadox=True):
-                    pass
-                elif engine is not None:
-                    recent_stk: List[str] = []
-                    for idx, s_sc in enumerate(stick_scenes, start=1):
-                        if force_regenerate or not s_sc.stickadox_spec or s_sc.generation_status != "generated":
-                            if progress_callback:
-                                pct = round((idx / max(1, len(stick_scenes))) * 40.0, 1)
-                                progress_callback(pct, f"[ANIM] Directing Stickadox {idx}/{len(stick_scenes)} (Scene #{s_sc.scene_id})...")
-                            s_sc.stickadox_spec = StickadoxEngine.direct_scene_with_llm(
-                                s_sc,
-                                story_context=story_ctx,
-                                style_id=target_style_id,
-                                engine=engine,
-                                width=w,
-                                height=h,
-                                fps=int(kwargs.get("map_fps", 24)),
-                                narration=kwargs.get("narration"),
-                                recent_templates=recent_stk,
-                            )
-                        if isinstance(s_sc.stickadox_spec, dict) and s_sc.stickadox_spec.get("template"):
-                            recent_stk.append(str(s_sc.stickadox_spec["template"]))
-                elif StickadoxEngine.is_available():
+                if StickadoxEngine.is_available():
+                    if engine is not None:
+                        recent_stk: List[str] = []
+                        for idx, s_sc in enumerate(stick_scenes, start=1):
+                            if force_regenerate or not s_sc.stickadox_spec or s_sc.generation_status != "generated":
+                                if progress_callback:
+                                    pct = round((idx / max(1, len(stick_scenes))) * 40.0, 1)
+                                    progress_callback(pct, f"[ANIM] Directing Stickadox {idx}/{len(stick_scenes)} (Scene #{s_sc.scene_id})...")
+                                s_sc.stickadox_spec = StickadoxEngine.direct_scene_with_llm(
+                                    s_sc,
+                                    story_context=story_ctx,
+                                    style_id=target_style_id,
+                                    engine=engine,
+                                    width=w,
+                                    height=h,
+                                    fps=int(kwargs.get("map_fps", 24)),
+                                    narration=kwargs.get("narration"),
+                                    recent_templates=recent_stk,
+                                )
+                            if isinstance(s_sc.stickadox_spec, dict) and s_sc.stickadox_spec.get("template"):
+                                recent_stk.append(str(s_sc.stickadox_spec["template"]))
+
                     def _on_stk_prog(done_cnt, total_cnt, msg):
                         if progress_callback:
                             pct = round(40.0 + (done_cnt / max(1, total_cnt)) * 60.0, 1)
@@ -402,8 +402,8 @@ class Stage3PromptGeneration:
                         tpl = (s_sc.stickadox_spec or {}).get("template", "Stickadox")
                         s_sc.prompt = f"[STICKADOX ANIMATION - {tpl}] {s_sc.visual_subject}"
                         s_sc.is_validated = True
-                        if not s_sc.stickadox_video_path:
-                            s_sc.generation_status = "error" if not StickadoxEngine.is_available() else s_sc.generation_status
+                else:
+                    _run_custom_html_scenes(stick_scenes, target_stick_dir, is_stickadox=True)
 
             def _do_overlays():
                 if not overlay_scenes:

@@ -93,40 +93,16 @@ class Stage4RenderingManager:
         cls,
         scenes: List[VisualScene],
         audio_path: Optional[str] = None,
-        allow_placeholders: bool = True
+        allow_placeholders: bool = False
     ) -> Dict[str, Any]:
         """
-        Verifies that all scenes have valid image files and that audio is present.
+        Verifies that all scenes have valid non-placeholder assets and that audio is present.
         """
-        errors = []
-        warnings = []
-
-        if not audio_path or not Path(audio_path).exists():
-            errors.append(f"Audio file missing or not found: {audio_path}")
-
-        if not scenes:
-            errors.append("Storyboard contains zero scenes.")
-
-        missing_scenes = []
-        for s in scenes:
-            has_rendered_vid = bool(getattr(s, "rendered_video_path", None)) and Path(s.rendered_video_path).exists()
-            has_img = bool(s.image_path) and Path(s.image_path).exists()
-            if not has_rendered_vid and not has_img:
-                missing_scenes.append(s.scene_id)
-
-        if missing_scenes:
-            msg = f"{len(missing_scenes)} scenes have missing images: {', '.join(missing_scenes[:10])}..."
-            if allow_placeholders:
-                warnings.append(f"{msg} (Placeholders will be automatically generated).")
-            else:
-                errors.append(msg)
-
-        return {
-            "is_valid": len(errors) == 0,
-            "errors": errors,
-            "warnings": warnings,
-            "missing_count": len(missing_scenes)
-        }
+        return VideoRenderer.validate_assets_for_rendering(
+            scenes=scenes,
+            audio_path=audio_path,
+            allow_placeholders=allow_placeholders,
+        )
 
     @classmethod
     def render_video_local(
@@ -145,22 +121,28 @@ class Stage4RenderingManager:
         if not VideoRenderer.is_ffmpeg_available():
             raise RuntimeError("Local FFmpeg executable not found in system PATH. Please ensure FFmpeg is installed.")
 
-        # Ensure placeholders exist for any missing image (skip scenes with rendered map MP4)
+        allow_ph = bool(getattr(settings, "allow_placeholders", False)) if settings is not None else False
+        qc = cls.validate_assets_for_rendering(scenes, audio_path=audio_path, allow_placeholders=allow_ph)
+        if not qc["is_valid"]:
+            raise RuntimeError(" | ".join(qc["errors"]))
+
+        # Only generate placeholders when user explicitly opted in (allow_placeholders=True)
         temp_placeholder_dir = Path(output_video_path).parent / "temp_placeholders"
-        for idx, s in enumerate(scenes):
-            has_rendered_vid = bool(getattr(s, "rendered_video_path", None)) and Path(s.rendered_video_path).exists()
-            if has_rendered_vid:
-                continue
-            if not s.image_path or not Path(s.image_path).exists():
-                temp_placeholder_dir.mkdir(parents=True, exist_ok=True)
-                ph_path = temp_placeholder_dir / f"placeholder_{s.scene_id}.png"
-                if not ph_path.exists():
-                    VideoRenderer.create_placeholder_image(
-                        output_path=str(ph_path),
-                        scene_num=idx + 1,
-                        scene_title=s.visual_subject or s.narration_excerpt[:40]
-                    )
-                s.image_path = str(ph_path.resolve())
+        if allow_ph:
+            for idx, s in enumerate(scenes):
+                has_rendered_vid = bool(getattr(s, "rendered_video_path", None)) and Path(s.rendered_video_path).exists()
+                if has_rendered_vid:
+                    continue
+                if not s.image_path or not Path(s.image_path).exists():
+                    temp_placeholder_dir.mkdir(parents=True, exist_ok=True)
+                    ph_path = temp_placeholder_dir / f"placeholder_{s.scene_id}.png"
+                    if not ph_path.exists():
+                        VideoRenderer.create_placeholder_image(
+                            output_path=str(ph_path),
+                            scene_num=idx + 1,
+                            scene_title=s.visual_subject or s.narration_excerpt[:40]
+                        )
+                    s.image_path = str(ph_path.resolve())
 
         # Execute local FFmpeg rendering
         rendered_file = VideoRenderer.render_video_sync(

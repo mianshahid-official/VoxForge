@@ -120,6 +120,7 @@ class MultiAccountGenerationDialog(QDialog):
 
         # Profile signed-in status cache
         profiles_info = {p["name"]: p for p in BrowserProfilesManager.get_all_profiles()}
+        manifest_entries = []
 
         for b_idx in range(num_batches):
             acc_num = b_idx + 1
@@ -132,9 +133,16 @@ class MultiAccountGenerationDialog(QDialog):
             p_info = profiles_info.get(acc_name, {})
             is_signed = p_info.get("is_signed_in", False)
 
-            # All accounts download directly into self.images_dir (NO subfolders)
-            acc_dir = self.images_dir
+            # Isolate each account in its own subfolder so parallel downloads bind by manifest range
+            acc_dir = self.images_dir / acc_name
             acc_dir.mkdir(parents=True, exist_ok=True)
+            manifest_entries.append({
+                "account": acc_name,
+                "start": start_idx + 1,
+                "end": end_idx,
+                "count": count_in_batch,
+                "download_dir": str(acc_dir),
+            })
 
             card = self._create_batch_card(
                 acc_name=acc_name,
@@ -147,6 +155,10 @@ class MultiAccountGenerationDialog(QDialog):
                 acc_dir=acc_dir,
             )
             c_layout.addWidget(card)
+
+        if manifest_entries:
+            from app.core.asset_manager import AssetManager
+            AssetManager.write_download_manifest(self.images_dir, manifest_entries)
 
         c_layout.addStretch()
         scroll.setWidget(container)

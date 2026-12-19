@@ -45,18 +45,26 @@ def test_zombie_survival_scene_alignment():
     assert abs(last_scene.end - res.narration.duration_seconds) < 0.1
 
 
-def test_groq_keys_engine_setter_and_persistence(tmp_path):
-    """Verify that groq.api_keys setter works without AttributeError and persists multiple keys."""
-    engine = get_groq_engine()
-    test_keys = ["gsk_key1111111111111111111111", "gsk_key2222222222222222222222"]
-    
-    # Setter test
-    engine.api_keys = test_keys
-    assert engine.api_keys == test_keys
+def test_groq_keys_engine_setter_and_persistence(tmp_path, monkeypatch):
+    """Verify groq.api_keys setter and SettingsManager persistence in complete tmp isolation."""
+    fake_profile = tmp_path / "profile" / "settings.json"
+    fake_repo = tmp_path / "repo" / "user_settings.json"
+    monkeypatch.setattr(SettingsManager, "get_settings_file_path", classmethod(lambda cls: fake_profile))
+    monkeypatch.setattr(SettingsManager, "get_legacy_repo_settings_path", classmethod(lambda cls: fake_repo))
+    monkeypatch.delenv("GROQ_API_KEYS", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("PROMPTBEAST_API_KEY", raising=False)
+    monkeypatch.setattr("app.config.settings.load_project_dotenv", lambda: None)
 
-    # AppSettings test
-    orig = SettingsManager.load_settings()
+    engine = get_groq_engine()
+    orig_engine_keys = list(engine.api_keys)
+    test_keys = ["gsk_key1111111111111111111111", "gsk_key2222222222222222222222"]
     try:
+        # Setter test
+        engine.api_keys = test_keys
+        assert engine.api_keys == test_keys
+
+        # Isolated AppSettings persistence test (never touches real profile or repo files)
         settings = SettingsManager.load_settings()
         settings.api_keys = test_keys
         SettingsManager.save_settings(settings)
@@ -64,8 +72,7 @@ def test_groq_keys_engine_setter_and_persistence(tmp_path):
         reloaded = SettingsManager.load_settings()
         assert reloaded.api_keys == test_keys
         assert reloaded.api_key == test_keys[0]
+        assert fake_profile.exists()
+        assert not fake_repo.exists()
     finally:
-        # Restore clean state
-        orig.api_key = ""
-        orig.api_keys = []
-        SettingsManager.save_settings(orig)
+        engine.api_keys = orig_engine_keys

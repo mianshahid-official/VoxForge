@@ -39,6 +39,8 @@ venv.bak/
 .env
 .env.local
 .env.*.local
+config/user_settings.json
+user_settings.json
 groq api.txt
 gemini api.txt
 api_keys.txt
