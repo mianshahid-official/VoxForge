@@ -41,6 +41,8 @@ class Stage2VisualStoryboard:
         cancel_check: Optional[Callable[[], bool]] = None,
         animation_ratio: float = 0.0,
         language: str = "en",
+        director_plan: Optional[Any] = None,
+        project_dir: Optional[Any] = None,
     ) -> List[VisualScene]:
         """
         Builds the complete structured visual storyboard.
@@ -69,10 +71,33 @@ class Stage2VisualStoryboard:
                     total_audio_duration=narration.duration_seconds if narration else None
                 )
 
-        # Case B: No user breakdown, plan scenes dynamically from narration segments / sentences
-        used_auto_plan = False
+        # Case B: Execute pre-built or newly created VisualDirector plan (primary path)
+        used_director = False
+        if not scenes and director_plan is not None:
+            from backend.pipeline.visual_director import VisualDirector
+            scenes = VisualDirector.plan_to_scenes(director_plan)
+            used_director = True
+
+        if not scenes and engine is not None:
+            from backend.pipeline.visual_director import VisualDirector
+            active_sid = getattr(style_preset, "id", "") if style_preset else ""
+            # Use style default ratio only when caller did not explicitly provide one
+            plan = VisualDirector.create_plan(
+                script_text=story_text,
+                narration=narration,
+                story_intelligence=story_intelligence,
+                style_id=active_sid,
+                engine=engine,
+                animation_ratio=(float(animation_ratio) if animation_ratio and float(animation_ratio) > 0.0 else None),
+                language=language,
+                project_dir=project_dir,
+                progress_callback=progress_callback,
+            )
+            scenes = VisualDirector.plan_to_scenes(plan)
+            used_director = True
+
+        # Case C: Offline deterministic fallback (only when no LLM engine and no user breakdown)
         if not scenes:
-            used_auto_plan = True
             scenes = cls._plan_scenes_from_narration(
                 story_intelligence=story_intelligence,
                 narration=narration,
@@ -81,122 +106,12 @@ class Stage2VisualStoryboard:
                 max_dur=max_dur
             )
 
-        # If scenes were sliced automatically and an LLM engine is available,
-        # write concrete visual scene descriptions with ±3 lines of context and bible awareness.
-        if used_auto_plan and scenes and engine is not None:
-            cls._write_visual_scenes_with_llm(
-                scenes=scenes,
-                story_intelligence=story_intelligence,
-                style_preset=style_preset,
-                engine=engine,
-                progress_callback=progress_callback,
-                cancel_check=cancel_check,
-                animation_ratio=animation_ratio,
-                language=language,
-            )
-
         # Enhance scenes with bible references, characters, environments, and visual descriptions
         cls._enrich_scenes_with_intelligence(scenes, story_intelligence)
 
-        # Pre-Stage 3 Documentary Visual Director: designs every scene's shot sheet
-        # (composition, actors/props, map focus, framed_archival, narrator cues) before Stage 3.
-        if scenes:
-            from backend.pipeline.documentary_director import DocumentaryDirector
-            active_sid = getattr(style_preset, "id", "") if style_preset else ""
-            DocumentaryDirector.direct_storyboard(
-                scenes=scenes,
-                story_intelligence=story_intelligence,
-                engine=engine if used_auto_plan else None,
-                style_id=active_sid,
-                animation_ratio=animation_ratio,
-                language=language,
-                progress_callback=progress_callback,
-                cancel_check=cancel_check,
-            )
-
-        # Enforce max 2 consecutive tactical_map or stickadox_scene beats
-        consec_map = 0
-        consec_stk = 0
-        for sc in scenes:
-            m = getattr(sc, "visual_modality", "cinematic_scene")
-            if m == "tactical_map":
-                consec_map += 1
-                consec_stk = 0
-                if consec_map > 2:
-                    sc.visual_modality = "cinematic_scene"
-                    sc.map_spec = None
-                    consec_map = 0
-            elif m == "stickadox_scene":
-                consec_stk += 1
-                consec_map = 0
-                if consec_stk > 2:
-                    sc.visual_modality = "cinematic_scene"
-                    sc.stickadox_spec = None
-                    consec_stk = 0
-            else:
-                consec_map = 0
-                consec_stk = 0
-
-        # Opening Hook Guarantee: ensure at least 1 scene in the first 3 beats (~10-15s)
-        # is an animated hook (stickadox_scene or tactical_map) so viewers stay hooked.
-        if len(scenes) >= 3 and not any(
-            getattr(s, "visual_modality", "cinematic_scene") in ("tactical_map", "stickadox_scene")
-            for s in scenes[:3]
-        ):
-            scenes[1].visual_modality = "stickadox_scene"
-
-        # Flexible target animation ratio (only applied if scenes were not already directed, or for 100% animated mode)
-        has_directed = any(getattr(s, "director_shot", None) is not None for s in scenes)
-        if animation_ratio and animation_ratio > 0.0 and scenes and (not has_directed or float(animation_ratio) >= 0.99):
-            anim_mods = ("tactical_map", "stickadox_scene", "historical_document", "data_counter", "infographic_chart")
-            ratio = max(0.0, min(1.0, float(animation_ratio)))
-            if ratio >= 0.99:
-                min_anim = len(scenes)
-                max_anim = len(scenes)
-            else:
-                min_anim = max(1, min(len(scenes), int(round(len(scenes) * max(0.0, ratio - 0.08)))))
-                max_anim = max(min_anim, min(len(scenes), int(round(len(scenes) * min(1.0, ratio + 0.08)))))
-            cur_anim = sum(1 for s in scenes if getattr(s, "visual_modality", "cinematic_scene") in anim_mods)
-            if cur_anim < min_anim:
-                need = min_anim - cur_anim
-                still_indices = [i for i, s in enumerate(scenes) if getattr(s, "visual_modality", "cinematic_scene") == "cinematic_scene"]
-                step = max(1.0, len(still_indices) / float(max(1, need)))
-                picked = []
-                pos = 0.0
-                while len(picked) < need and int(pos) < len(still_indices):
-                    picked.append(still_indices[int(pos)])
-                    pos += step
-                map_cnt = sum(1 for s in scenes if getattr(s, "visual_modality", "") == "tactical_map")
-                stk_cnt = sum(1 for s in scenes if getattr(s, "visual_modality", "") == "stickadox_scene")
-                for idx_p in picked:
-                    sc = scenes[idx_p]
-                    txt = f"{sc.visual_subject} {sc.visual_description} {sc.narration_excerpt}".lower()
-                    if re.search(r"\b(empire|kingdom|dynasty|steppe|mongol|china|asia|persia|russia|india|rome|ottoman|france|britain|england|spain|italy|germany|argentina|brazil|america|europe|africa|territory|conquest|invasion|campaign|battle|march|voyage|route|trade|border|river|sea|ocean|mediterranean|atlantic|mountain|city|capital|province|port|map|region|continent)\b", txt):
-                        sc.visual_modality = "tactical_map"
-                        map_cnt += 1
-                    elif re.search(r"(\$|%|\bmillion\b|\bthousand\b|\bbillion\b|\bpercent\b|\bdouble\b|\btriple\b)", txt):
-                        sc.visual_modality = "data_counter"
-                    elif re.search(r"\b(law|decree|treaty|passport|contract|newspaper|letter|charter|document|report|ledger|scroll)\b", txt):
-                        sc.visual_modality = "historical_document"
-                    elif map_cnt <= stk_cnt + 2:
-                        sc.visual_modality = "tactical_map"
-                        map_cnt += 1
-                    else:
-                        sc.visual_modality = "stickadox_scene"
-                        stk_cnt += 1
-            elif cur_anim > max_anim:
-                drop = cur_anim - max_anim
-                anim_indices = [i for i, s in enumerate(scenes) if getattr(s, "visual_modality", "cinematic_scene") in anim_mods and i > 2]
-                step = max(1.0, len(anim_indices) / float(max(1, drop)))
-                pos = 0.0
-                dropped = 0
-                while dropped < drop and int(pos) < len(anim_indices):
-                    sc = scenes[anim_indices[int(pos)]]
-                    sc.visual_modality = "cinematic_scene"
-                    sc.map_spec = None
-                    sc.stickadox_spec = None
-                    dropped += 1
-                    pos += step
+        # When executed from VisualDirector, preserve exact validated plan without regex forcing or blind hook relabeling
+        if used_director:
+            return scenes
 
         # Seamless timeline: heal natural sentence pauses (gaps <= 2.0s) between scenes
         for i in range(len(scenes) - 1):
@@ -466,7 +381,7 @@ RULES:
 8. Stickadox & Motion Modality Selection:
    - Set "visual_modality": "data_counter" whenever the line highlights concrete numbers, GDP figures, dollars, percentages, or numeric jumps (e.g. "$34,000", "$2B to $28B", "9-10%", "Prozent", "Milliarden", "Millionen") so the animated stat counter displays the real figures.
    - Set "visual_modality": "historical_document" for quoted treaties, decrees, laws, or newspaper headlines ("Vertrag", "Gesetz", "Erlass").
-   - Set "visual_modality": "stickadox_scene" for A-vs-B comparisons ("VerdictCards"), investigations/case dossiers ("CaseFileDossier"), or human/system analogies & character reactions ("SideStage" / "EcuReaction") — avoid >2 consecutive. For archival/photographic styles (e.g. century_old_photograph), use sparingly (5-15%); for vector/stickman/explainer styles, use frequently (25-30%).{"" if animation_ratio < 0.4 else " TARGET MIX: Aim for roughly 45-55% animated scenes and 45-55% cinematic_scene still photos across this batch. Prioritize tactical_map (20-30%, for geography, empires, campaigns, borders, trade, cities) and historical_document/data_counter (10-15%) over stickadox_scene (10-15%, only for A-vs-B comparisons or character/system analogies) so there are MORE maps than stickadox."}
+   - Set "visual_modality": "stickadox_scene" for A-vs-B comparisons ("VerdictCards"), investigations/case dossiers ("CaseFileDossier"), or human/system analogies & character reactions ("SideStage" / "EcuReaction") — avoid >2 consecutive. Choose modality strictly from what the spoken words convey, respecting the configured animation ratio ({animation_ratio:.2f}).
 9. Opening Hook (Scenes #001-#003): Make at least 1-2 of the first 3 scenes a high-energy animated hook ("stickadox_scene" or "tactical_map") so the first few seconds immediately grab viewer attention.
 10. Layered Alpha Overlays ("overlay_specs"): Actively add an "overlay_specs" array (1 item) on ~10-15% of "cinematic_scene" or "tactical_map" scenes that mention a specific year/date, statistic, percentage, or short quoted phrase — rendered as a transparent alpha overlay on top of the photo/map: e.g. [{{"engine": "motion", "kind": "stat_timeline", "headline": "SHORT TITLE", "metric_label": "METRIC", "start_value": 2, "target_value": 28, "suffix": "%"}}] or [{{"engine": "stickadox", "template": "BlueprintHud", "hudConfig": {{"type": "StatBar", "header": "KEY STAT", "fromPct": 0, "toPct": 85}}}}]. For scenes without numbers/dates/quotes, set "overlay_specs": [].
 {"" if str(language or "en").lower().startswith("en") else f"11. Language Rule ({language}): Keep Bible character/location names normalized in base nominative form without inflections."}

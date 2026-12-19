@@ -639,6 +639,13 @@ class MainWindow(QMainWindow):
         gen_action_row = QHBoxLayout()
         gen_action_row.setSpacing(12)
 
+        self.preview_director_btn = QPushButton("🎬 Director Plan")
+        self.preview_director_btn.setFixedHeight(46)
+        self.preview_director_btn.setCursor(Qt.PointingHandCursor)
+        self.preview_director_btn.setToolTip("Preview director_plan.json (visual count, modality mix, spans, framing, hook)")
+        self.preview_director_btn.clicked.connect(self._on_preview_director_plan)
+        gen_action_row.addWidget(self.preview_director_btn)
+
         self.start_gen_btn = QPushButton("⚡ Auto-Generate Bibles, Storyboard & Prompts →")
         self.start_gen_btn.setFixedHeight(46)
         self.start_gen_btn.setCursor(Qt.PointingHandCursor)
@@ -3575,6 +3582,20 @@ class MainWindow(QMainWindow):
                         QMessageBox.warning(self, "Recovery Notice", f"Could not load project: {str(e)}")
                 elif dlg.action == "discard":
                     ProjectManager.clear_job_in_progress(proj_dir)
+
+    def _on_preview_director_plan(self):
+        p_dir = getattr(self.project, "project_dir", None)
+        if not p_dir:
+            QMessageBox.information(self, "Director Plan", "No project folder loaded yet.")
+            return
+        plan_path = Path(p_dir) / "director_plan.json"
+        if not plan_path.is_file():
+            QMessageBox.information(self, "Director Plan", f"No director_plan.json found yet in '{p_dir}'.")
+            return
+        from app.models.director_plan import DirectorPlan
+        from app.ui.widgets.director_preview_dialog import DirectorPlanPreviewDialog
+        plan = DirectorPlan.model_validate_json(plan_path.read_text(encoding="utf-8"))
+        DirectorPlanPreviewDialog(plan, self).exec()
 
     def _on_open_settings(self):
         if hasattr(self, "settings_profiles_page") and hasattr(self, "stacked_pages"):

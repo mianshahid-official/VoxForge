@@ -266,6 +266,7 @@ def prepare_project_cloud(
         engine=llm_engine,
         animation_ratio=float(animation_ratio),
         language=language,
+        project_dir=proj_dir,
     )
 
     map_scenes = [s for s in scenes if s.is_map_scene]
@@ -382,6 +383,7 @@ def prepare_project_cloud(
         "duration_seconds": narration.duration_seconds,
         "total_scenes": len(scenes),
         "still_image_scenes": still_count,
+        "style_id": style_id,
         "language": language,
         "narrator_preset": narrator_preset,
         "map_style": map_style,
@@ -469,14 +471,17 @@ def render_chunk_l4(chunk_job: Dict[str, Any]) -> Dict[str, Any]:
                 fps=24,
             )
 
+    chunk_style_id = str(chunk_job.get("style_id") or "")
+    is_archival_static = "century_old" in chunk_style_id.lower()
     cfg = VideoRenderSettings(
         aspect_ratio=AspectRatio.LANDSCAPE_16_9,
         fps=30,
-        motion_preset=MotionPreset.SUBTLE_ALTERNATING,
+        motion_preset=MotionPreset.STATIC if is_archival_static else MotionPreset.STATIC,
         video_overlay=VideoOverlay.SUBTLE_VIGNETTE,
-        transition_style=TransitionStyle.RANDOM,
+        transition_style=TransitionStyle.CUT,
         narrator_overlay_path=narrator_ovl_path,
         language=str(chunk_job.get("language", "en") or "en"),
+        style_id=chunk_style_id,
     )
 
     def _on_prog(pct, msg):
@@ -583,6 +588,7 @@ def render_final_video_gpu(project_id: str, images_zip_name: str = "images.zip")
                 "audio_filename": tl["audio_filename"],
                 "t0": t0,
                 "t1": t1,
+                "style_id": tl.get("style_id", ""),
                 "language": tl.get("language", "en"),
                 "narrator_preset": tl.get("narrator_preset", "none"),
                 "scenes": shifted_scenes,

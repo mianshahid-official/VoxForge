@@ -1,0 +1,49 @@
+{
+  "default": {
+    "allowed_modalities": [
+      "cinematic_scene",
+      "tactical_map",
+      "stickadox_scene",
+      "historical_document",
+      "data_counter",
+      "infographic_chart"
+    ],
+    "default_animation_ratio": 0.3,
+    "overlay_percentage": 0.12,
+    "min_duration": 1.0,
+    "max_duration": 5.0,
+    "still_camera_motion": "zoom_in",
+    "pacing": "balanced"
+  },
+  "century_old_photograph": {
+    "allowed_modalities": [
+      "cinematic_scene",
+      "tactical_map",
+      "historical_document",
+      "data_counter",
+      "infographic_chart"
+    ],
+    "default_animation_ratio": 0.4,
+    "overlay_percentage": 0.12,
+    "min_duration": 1.0,
+    "max_duration": 5.0,
+    "still_camera_motion": "static",
+    "pacing": "archival_measured"
+  },
+  "stickman_explainer": {
+    "allowed_modalities": [
+      "cinematic_scene",
+      "stickadox_scene",
+      "tactical_map",
+      "data_counter",
+      "infographic_chart",
+      "historical_document"
+    ],
+    "default_animation_ratio": 0.6,
+    "overlay_percentage": 0.15,
+    "min_duration": 1.0,
+    "max_duration": 5.0,
+    "still_camera_motion": "zoom_in",
+    "pacing": "snappy"
+  }
+}

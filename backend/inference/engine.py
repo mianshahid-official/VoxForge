@@ -130,6 +130,77 @@ class MockInferenceEngine(BaseInferenceEngine):
 
     def generate_text(self, prompt: str, system_prompt: Optional[str] = None, temperature: Optional[float] = None, max_tokens: Optional[int] = None) -> str:
         # Match prompt stage
+        if "PASS 1 — IDEA-BEAT SEGMENTATION." in prompt:
+            import re
+            matches = re.findall(r"\[(\d+):([^@\]]+)@([\d.]+)-([\d.]+)\]", prompt)
+            words = [{"idx": int(i), "word": w, "start": float(s), "end": float(e)} for i, w, s, e in matches]
+            beats = []
+            i = 0
+            n = len(words)
+            while i < n:
+                j = i
+                while j + 1 < n and (words[j + 1]["end"] - words[i]["start"]) <= 4.0:
+                    j += 1
+                    if (words[j]["end"] - words[i]["start"]) >= 2.2:
+                        break
+                # Avoid tiny trailing remainder (< 1.0s)
+                if j + 1 < n and (words[-1]["end"] - words[j + 1]["start"]) < 1.0:
+                    if (words[-1]["end"] - words[i]["start"]) <= 5.0:
+                        j = n - 1
+                beats.append({
+                    "start_word_idx": words[i]["idx"],
+                    "end_word_idx": words[j]["idx"],
+                    "content_brief": " ".join(w["word"] for w in words[i : j + 1])[:80],
+                    "continuity_state": {"who": [], "where": "", "when": ""},
+                })
+                i = j + 1
+            return json.dumps({"beats": beats})
+        if "PASS 2 — MODALITY & PRESENTATION ASSIGNMENT." in prompt:
+            import re
+            m_beats = re.search(r"BEATS:\n(\[.*\])\n\nReturn JSON:", prompt, re.S)
+            m_anim = re.search(r"EXACT animated_count=(\d+)", prompt)
+            m_allowed = re.search(r"ALLOWED_MODALITIES:\s*(\[.*?\])", prompt)
+            m_static = re.search(r"camera_motion rule:\s*'([^']+)'", prompt)
+            beats = json.loads(m_beats.group(1)) if m_beats else []
+            target_anim = int(m_anim.group(1)) if m_anim else 0
+            allowed = json.loads(m_allowed.group(1)) if m_allowed else ["cinematic_scene", "tactical_map"]
+            static_motion = m_static.group(1) if m_static else "static"
+            anim_choices = [m for m in allowed if m != "cinematic_scene"] or ["tactical_map"]
+            framings = ["wide", "medium", "close_up", "aerial", "detail"]
+            visuals = []
+            anim_used = 0
+            for idx, b in enumerate(beats):
+                use_anim = anim_used < target_anim and (idx % 2 == 0 or (len(beats) - idx) <= (target_anim - anim_used))
+                if use_anim:
+                    mod = anim_choices[anim_used % len(anim_choices)]
+                    cam = "static"
+                    anim_used += 1
+                else:
+                    mod = "cinematic_scene"
+                    cam = static_motion
+                visuals.append({
+                    "visual_id": b["visual_id"],
+                    "start_word_idx": b["start_word_idx"],
+                    "end_word_idx": b["end_word_idx"],
+                    "start_time": b["start_time"],
+                    "end_time": b["end_time"],
+                    "duration": b["duration"],
+                    "modality": mod,
+                    "modality_rationale": f"Best conveys beat {b['visual_id']}.",
+                    "framing": framings[idx % len(framings)],
+                    "camera_motion": cam,
+                    "transition_in": "cut",
+                    "transition_out": "cut",
+                    "overlay_intent": "none",
+                    "content_brief": b.get("content_brief", ""),
+                    "continuity_state": b.get("continuity_state", {"who": [], "where": "", "when": ""}),
+                    "setup_id": f"mock_setup_{idx + 1:03d}",
+                    "is_hook": idx == 0,
+                })
+            return json.dumps({
+                "hook_design": {"visual_id": visuals[0]["visual_id"] if visuals else "001", "strategy": "opening_reveal", "rationale": "Establishes premise within 3s."},
+                "visuals": visuals,
+            })
         if "STAGE 1: STORY ANALYSIS" in prompt:
             return json.dumps({
                 "story_summary": "A historical chronicle of ancient civilization.",

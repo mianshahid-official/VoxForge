@@ -209,6 +209,9 @@ class CloudJobWorker(QThread):
                     style_preset=style_preset,
                     config=config,
                     engine=large_engine,
+                    animation_ratio=float(getattr(config, "animation_ratio", 0.0) or 0.0),
+                    language=str(getattr(config, "language", "en") or "en"),
+                    project_dir=self.project_dir,
                 )
 
             total_scenes = len(planned_scenes)

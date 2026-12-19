@@ -243,6 +243,41 @@ def normalize_text_token(t: str) -> str:
     return " ".join(t.split())
 
 
+_TYPE_ALIAS_MAP = {
+    "cinematic": "cinematic_scene",
+    "cinematic_scene": "cinematic_scene",
+    "still": "cinematic_scene",
+    "image": "cinematic_scene",
+    "photo": "cinematic_scene",
+    "map": "tactical_map",
+    "tactical_map": "tactical_map",
+    "stickadox": "stickadox_scene",
+    "stickadox_scene": "stickadox_scene",
+    "animation": "stickadox_scene",
+    "document": "historical_document",
+    "historical_document": "historical_document",
+    "data": "data_counter",
+    "data_counter": "data_counter",
+    "counter": "data_counter",
+    "chart": "infographic_chart",
+    "infographic": "infographic_chart",
+    "infographic_chart": "infographic_chart",
+}
+
+
+def _extract_type_tag(vis_text: str) -> tuple[str, str]:
+    """Extracts an optional `Type: <modality>` line/suffix from user-supplied visual text."""
+    if not vis_text:
+        return "", "cinematic_scene"
+    m = re.search(r"(?:^|\n|\s)Type\s*:\s*([A-Za-z_ \-]+)", vis_text, flags=re.IGNORECASE)
+    if not m:
+        return vis_text.strip(), "cinematic_scene"
+    raw_type = re.sub(r"[\s\-]+", "_", m.group(1).strip().lower()).strip("_")
+    modality = _TYPE_ALIAS_MAP.get(raw_type, "cinematic_scene")
+    cleaned_vis = (vis_text[:m.start()] + " " + vis_text[m.end():]).strip()
+    return cleaned_vis, modality
+
+
 def parse_visual_breakdown_text(raw_text: str) -> List[Dict[str, str]]:
     """
     Parses user-supplied narration and visual ideas.
@@ -265,10 +300,12 @@ def parse_visual_breakdown_text(raw_text: str) -> List[Dict[str, str]]:
     if matches1:
         for idx, (num, words, vis) in enumerate(matches1):
             s_id = str(num).strip() if num and str(num).strip() else str(idx + 1)
+            clean_vis, modality = _extract_type_tag(vis)
             items.append({
                 "id": s_id,
                 "words": words.strip(),
-                "visual_idea": vis.strip()
+                "visual_idea": clean_vis,
+                "visual_modality": modality,
             })
         return items
 
@@ -281,10 +318,12 @@ def parse_visual_breakdown_text(raw_text: str) -> List[Dict[str, str]]:
     if matches2 and len(matches2) >= 1:
         for idx, (num, words, vis) in enumerate(matches2):
             s_id = num.strip() if num.strip() else str(idx + 1)
+            clean_vis, modality = _extract_type_tag(vis)
             items.append({
                 "id": s_id,
                 "words": words.strip(),
-                "visual_idea": vis.strip()
+                "visual_idea": clean_vis,
+                "visual_modality": modality,
             })
         return items
 
@@ -469,6 +508,7 @@ def align_visuals_with_timestamps(
                     narration_excerpt=item.get("words", ""),
                     visual_subject=item.get("visual_idea", ""),
                     visual_idea=item.get("visual_idea", ""),
+                    visual_modality=item.get("visual_modality", "cinematic_scene"),
                     prompt="",
                     generation_status="pending",
                     start_word_index=raw_timings[idx][3] if raw_timings[idx][3] >= 0 else None,
@@ -504,6 +544,7 @@ def align_visuals_with_timestamps(
                 narration_excerpt=item.get("words", ""),
                 visual_subject=item.get("visual_idea", ""),
                 visual_idea=item.get("visual_idea", ""),
+                visual_modality=item.get("visual_modality", "cinematic_scene"),
                 prompt="",
                 generation_status="pending",
                 start_word_index=None,

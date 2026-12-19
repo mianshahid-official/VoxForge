@@ -455,8 +455,26 @@ class VideoRenderer:
                         f"trim=duration={exact_dur:.6f},setpts=PTS-STARTPTS"
                     )
                 else:
+                    is_century_old = "century_old" in str(getattr(cfg, "style_id", "") or "").lower()
+                    scene_motion_raw = str(getattr(sc, "camera_motion", "") or "").strip().lower()
+                    motion_map = {
+                        "static": MotionPreset.STATIC,
+                        "zoom_in": MotionPreset.ZOOM_IN,
+                        "zoom_out": MotionPreset.ZOOM_OUT,
+                        "pan_left_right": MotionPreset.PAN_LEFT_RIGHT,
+                        "pan_lr": MotionPreset.PAN_LEFT_RIGHT,
+                        "pan_right_left": MotionPreset.PAN_RIGHT_LEFT,
+                        "pan_rl": MotionPreset.PAN_RIGHT_LEFT,
+                    }
+                    if is_century_old:
+                        # Mandatory style rule: century_old_photograph stills stay STILL (no Ken Burns)
+                        eff_motion = MotionPreset.STATIC
+                    elif scene_motion_raw in motion_map:
+                        eff_motion = motion_map[scene_motion_raw]
+                    else:
+                        eff_motion = cfg.motion_preset
                     zp = cls.build_zoompan_filter(
-                        motion=cfg.motion_preset,
+                        motion=eff_motion,
                         scene_index=i,
                         duration_sec=exact_dur,
                         fps=fps,
@@ -466,9 +484,26 @@ class VideoRenderer:
                     )
                     base_filter = f"{zp},format=yuv420p,setsar=1"
 
-                # Dynamic Scene Transitions (#16 Magnesium Flashbulb + Dip/Fade)
+                # Per-scene transitions from director_plan.json (falls back to global preset only if unset)
                 trans_filter = ""
-                if trans_mode != TransitionStyle.CUT and exact_dur >= 1.0 and not use_slider:
+                sc_t_in = str(getattr(sc, "transition_in", "") or "").strip().lower()
+                sc_t_out = str(getattr(sc, "transition_out", "") or "").strip().lower()
+                if (sc_t_in or sc_t_out) and exact_dur >= 1.0 and not use_slider:
+                    t_parts = []
+                    fade_dur = min(0.35, exact_dur * 0.25)
+                    fade_out_st = max(0.0, exact_dur - fade_dur)
+                    if sc_t_in in ("dip_black", "crossfade") and i > 0:
+                        t_parts.append(f"fade=t=in:st=0:d={fade_dur:.3f}:color=black")
+                    elif sc_t_in in ("flash_cut", "soft_flash") and i > 0:
+                        if asset_kind == "image":
+                            t_parts.append("eq=brightness='if(lt(t,0.28),0.72*exp(-10*t),0)':eval=frame")
+                            foley_events.append((start_sec, "shutter"))
+                        else:
+                            t_parts.append(f"fade=t=in:st=0:d={min(0.18, exact_dur * 0.15):.3f}:color=white@0.6")
+                    if sc_t_out == "dip_black":
+                        t_parts.append(f"fade=t=out:st={fade_out_st:.3f}:d={fade_dur:.3f}:color=black")
+                    trans_filter = ",".join(t_parts)
+                elif trans_mode != TransitionStyle.CUT and exact_dur >= 1.0 and not use_slider:
                     chosen = trans_mode
                     if trans_mode == TransitionStyle.RANDOM:
                         chosen = rng.choice(["dip_black", "soft_fade", "soft_flash", "cut"])
