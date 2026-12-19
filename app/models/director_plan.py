@@ -6,7 +6,7 @@ and Modal cloud rendering.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -33,6 +33,13 @@ class HookDesign(BaseModel):
     rationale: str = Field(default="")
 
 
+class NarratorCue(BaseModel):
+    show: bool = Field(default=False)
+    side: str = Field(default="right", description="'left' or 'right'")
+    pose: str = Field(default="idle", description="'idle', 'point', 'wave', 'present'")
+    role: str = Field(default="", description="e.g. 'presenting framed still', 'pointing at map feature'")
+
+
 class DirectorVisual(BaseModel):
     visual_id: str = Field(..., description="Zero-padded unique visual id, e.g. '001'")
     start_word_idx: int = Field(..., ge=0)
@@ -46,12 +53,17 @@ class DirectorVisual(BaseModel):
     framing: str = Field(default="medium")
     camera_motion: str = Field(default="static")
     transition_in: str = Field(default="cut")
-    transition_out: str = Field(default="cut")
     overlay_intent: str = Field(default="")
     content_brief: str = Field(default="")
     continuity_state: ContinuityState = Field(default_factory=ContinuityState)
     setup_id: str = Field(default="", description="Globally unique visual setup identifier (never reused)")
     is_hook: bool = Field(default=False)
+    narrator_cue: Optional[NarratorCue] = None
+    show_subtitles: bool = Field(default=True)
+    map_focus: List[str] = Field(default_factory=list)
+    era_year: Optional[int] = None
+    route_endpoints: List[str] = Field(default_factory=list)
+    card_data: Optional[Dict[str, Any]] = None
 
 
 class DirectorPlan(BaseModel):

@@ -184,6 +184,11 @@ class MockInferenceEngine(BaseInferenceEngine):
                 mod = ordered_mods[idx]
                 cam = static_motion if mod == "cinematic_scene" else "static"
                 vid_num = int(b["visual_id"]) if str(b["visual_id"]).isdigit() else (idx + 1)
+                # Show narrator in hook (001) and every 3rd visual (~33%-38% coverage, max gap 2 <= 3)
+                show_narr = (vid_num == 1) or (vid_num % 3 == 0)
+                if len(beats) == 2 and vid_num == 1:
+                    show_narr = True
+                narr_side = "left" if (vid_num % 2 == 1) else "right"
                 visuals.append({
                     "visual_id": b["visual_id"],
                     "start_word_idx": b["start_word_idx"],
@@ -196,12 +201,18 @@ class MockInferenceEngine(BaseInferenceEngine):
                     "framing": framings[vid_num % len(framings)],
                     "camera_motion": cam,
                     "transition_in": "cut",
-                    "transition_out": "cut",
                     "overlay_intent": "none",
                     "content_brief": b.get("content_brief", ""),
                     "continuity_state": b.get("continuity_state", {"who": [], "where": "", "when": ""}),
                     "setup_id": f"mock_setup_{b['visual_id']}",
                     "is_hook": (str(b["visual_id"]) == "001"),
+                    "narrator_cue": {
+                        "show": show_narr,
+                        "side": narr_side,
+                        "pose": "point" if mod == "tactical_map" else "present",
+                        "role": "pointing at map feature" if mod == "tactical_map" else "presenting framed still",
+                    },
+                    "show_subtitles": True,
                 })
             return json.dumps({
                 "hook_design": {"visual_id": visuals[0]["visual_id"] if visuals else "001", "strategy": "opening_reveal", "rationale": "Establishes premise within 3s."},

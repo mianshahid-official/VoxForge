@@ -41,7 +41,11 @@
     "min_duration": 1.0,
     "max_duration": 5.0,
     "still_camera_motion": "static",
-    "pacing": "archival_measured"
+    "pacing": "archival_measured",
+    "narrator_enabled": true,
+    "narrator_min_ratio": 0.30,
+    "narrator_max_ratio": 0.40,
+    "narrator_max_gap": 3
   },
   "stickman_explainer": {
     "allowed_modalities": [

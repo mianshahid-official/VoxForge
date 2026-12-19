@@ -128,6 +128,131 @@ class MapEngine:
         return kw
 
     @staticmethod
+    def sanitize_map_title(raw_title: str, scene: Optional[VisualScene] = None) -> str:
+        """Strips leaked prompt scaffolding (e.g. 'TACTICAL MAP OVERLAY DISPLAYING') from map titles."""
+        txt = str(raw_title or "").strip()
+        txt = re.sub(
+            r"^\s*(?:tactical|historical|imperial|archival|animated)?\s*map\s*(?:overlay|plate|graphic|scene|view)?\s*(?:displaying|showing|depicting|illustrating|of|for|:|-)?\s*",
+            "",
+            txt,
+            flags=re.IGNORECASE,
+        ).strip()
+        if not txt and scene is not None:
+            focus = list(getattr(scene, "map_focus", None) or [])
+            if focus:
+                txt = " — ".join(focus[:2])
+            else:
+                txt = (getattr(scene, "visual_subject", "") or "").strip()
+                txt = re.sub(
+                    r"^\s*(?:tactical|historical|imperial|archival)?\s*map\s*(?:overlay|plate|displaying|showing|depicting|of)?\s*",
+                    "",
+                    txt,
+                    flags=re.IGNORECASE,
+                ).strip()
+        return MapEngine.format_map_label((txt or "HISTORICAL ROUTE").upper(), max_len=30)
+
+    @staticmethod
+    def format_map_label(label: str, max_len: int = 24) -> str:
+        """Shortens labels strictly on word boundaries so text is never clipped mid-word."""
+        clean = " ".join(str(label or "").split()).strip()
+        if len(clean) <= max_len:
+            return clean
+        words = clean.split()
+        out: List[str] = []
+        total = 0
+        for w in words:
+            add = len(w) + (1 if out else 0)
+            if total + add > max_len:
+                break
+            out.append(w)
+            total += add
+        return " ".join(out) if out else clean[:max_len]
+
+    @staticmethod
+    def filter_period_labels(
+        labels: List[str],
+        era_year: Optional[int] = None,
+        map_focus: Optional[List[str]] = None,
+    ) -> List[str]:
+        """Filters out modern highways and anachronistic cities for historical maps."""
+        if not labels:
+            return []
+        focus_low = {str(x).strip().lower() for x in (map_focus or []) if str(x).strip()}
+        year = int(era_year) if era_year is not None else None
+        # Modern Interstate System began in 1956
+        _modern_founding = {
+            "las vegas": 1905,
+            "phoenix": 1868,
+            "los angeles": 1781,
+            "anchorage": 1915,
+            "miami": 1896,
+            "oklahoma city": 1889,
+            "tulsa": 1898,
+        }
+        out: List[str] = []
+        for lbl in labels:
+            s = str(lbl or "").strip()
+            if not s:
+                continue
+            low = s.lower()
+            if year is not None and year < 1956:
+                if re.search(r"\b(?:i-\d+|interstate\s+\d+|us-\d+|hwy\s+\d+|route\s+66)\b", low):
+                    continue
+            if year is not None and low not in focus_low:
+                founded = _modern_founding.get(low)
+                if founded is not None and year < founded:
+                    continue
+            out.append(s)
+        return out
+
+    @staticmethod
+    def validate_map_spec_geography(spec: Dict[str, Any], scene: VisualScene) -> None:
+        """
+        Fails loudly with scene_id if a map_spec targets a wrong country/continent
+        relative to the scene's named locations/map_focus.
+        """
+        sid = getattr(scene, "scene_id", "???")
+        text = " ".join([
+            str(getattr(scene, "narration_excerpt", "") or ""),
+            str(getattr(scene, "visual_subject", "") or ""),
+            " ".join(getattr(scene, "map_focus", None) or []),
+            " ".join(getattr(scene, "route_endpoints", None) or []),
+        ]).lower()
+        us_markers = (
+            "utah", "nebraska", "omaha", "california", "sacramento", "san francisco",
+            "new york", "sierra nevada", "promontory", "united states", "congress",
+            "washington, d.c.", "missouri river", "american river", "cheyenne",
+        )
+        expects_us = any(m in text for m in us_markers)
+        if not expects_us:
+            return
+        # Check mapcast highlights
+        if spec.get("engine") == "mapcast":
+            hl_countries = [
+                str(h.get("country", "")).strip().lower()
+                for h in (spec.get("highlights") or [])
+                if isinstance(h, dict) and h.get("country")
+            ]
+            wrong = [c for c in hl_countries if c in ("norway", "sweden", "denmark", "germany", "france", "united kingdom", "italy", "spain", "japan", "china", "russia", "australia", "brazil")]
+            if wrong:
+                raise ValueError(
+                    f"Map geography mismatch on scene '{sid}': narration expects United States "
+                    f"but map_spec targets wrong country/continent: {wrong}."
+                )
+        # Check geomap camera center (rough continental bounds for contiguous US)
+        if spec.get("engine") == "geomap":
+            cam = spec.get("camera") or {}
+            for key in ("centerA", "centerB"):
+                pt = cam.get(key)
+                if isinstance(pt, (list, tuple)) and len(pt) == 2:
+                    lon, lat = float(pt[0]), float(pt[1])
+                    if not (-130.0 <= lon <= -60.0 and 20.0 <= lat <= 55.0):
+                        raise ValueError(
+                            f"Map geography mismatch on scene '{sid}': camera.{key}={pt} is outside "
+                            "the United States viewport required by the scene narration."
+                        )
+
+    @staticmethod
     def normalize_map_spec(spec: Dict[str, Any], scene: VisualScene) -> Dict[str, Any]:
         """
         Enforces project-wide visual quality & geographic accuracy rules on a map_spec:
@@ -144,6 +269,11 @@ class MapEngine:
 
         if out.get("engine") == "geomap":
             out.setdefault("theme", "oldatlas")
+            banner = out.get("banner")
+            if isinstance(banner, dict):
+                banner = dict(banner)
+                banner["title"] = MapEngine.sanitize_map_title(banner.get("title", ""), scene)
+                out["banner"] = banner
             raw_cam = out.get("camera")
             cam = dict(raw_cam) if isinstance(raw_cam, dict) else {}
             if cam.get("offshore") and float(cam.get("zoomA", 6.0)) > 6.2:
@@ -247,7 +377,7 @@ class MapEngine:
         if GEOMAP_ENTRY.exists() and (is_pipeline or is_blast or is_ship or is_chart):
             center = matched_countries[0][1] if matched_countries else (10.75, 59.91)
             layers: List[Dict[str, Any]] = []
-            title = (scene.visual_subject or "HISTORICAL MAP")[:32].upper()
+            title = cls.sanitize_map_title(scene.visual_subject or "HISTORICAL MAP", scene)
             year_m = re.search(r"\b(1[789]\d{2}|20[0-2]\d)\b", text)
             tab = year_m.group(1) if year_m else "ARCHIVE"
 

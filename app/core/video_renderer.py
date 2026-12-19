@@ -333,6 +333,16 @@ class VideoRenderer:
             prev_end_frame = 0
             recent_still_paths: List[str] = []
 
+            # QC Gate: never allow consecutive visuals to share the same asset file
+            from app.core.render_qc import check_no_consecutive_asset_reuse
+            dup_asset_errs = check_no_consecutive_asset_reuse(scenes)
+            if dup_asset_errs:
+                raise RuntimeError(
+                    "Render blocked — consecutive visuals share an asset file:\n"
+                    + "\n".join(f"  - {e}" for e in dup_asset_errs[:10])
+                )
+
+            # Determine narrator overlay (optional if no scene cues it; REQUIRED if any scene cues show=True)
             narrator_ovl = getattr(cfg, "narrator_overlay_path", None)
             has_narrator_ovl = bool(narrator_ovl and Path(narrator_ovl).is_file())
             narrator_w = max(180, int(round(target_w * 0.26)))
@@ -484,49 +494,20 @@ class VideoRenderer:
                     )
                     base_filter = f"{zp},format=yuv420p,setsar=1"
 
-                # Per-scene transitions from director_plan.json (falls back to global preset only if unset)
+                # Per-scene transitions strictly from director_plan.json transition_in.
+                # Default is hard cut — renderer NEVER invents random dips/blinks.
                 trans_filter = ""
-                sc_t_in = str(getattr(sc, "transition_in", "") or "").strip().lower()
-                sc_t_out = str(getattr(sc, "transition_out", "") or "").strip().lower()
-                if (sc_t_in or sc_t_out) and exact_dur >= 1.0 and not use_slider:
-                    t_parts = []
+                sc_t_in = str(getattr(sc, "transition_in", "") or "cut").strip().lower()
+                if sc_t_in in ("dip_black", "crossfade") and i > 0 and exact_dur >= 1.0 and not use_slider:
                     fade_dur = min(0.35, exact_dur * 0.25)
-                    fade_out_st = max(0.0, exact_dur - fade_dur)
-                    if sc_t_in in ("dip_black", "crossfade") and i > 0:
-                        t_parts.append(f"fade=t=in:st=0:d={fade_dur:.3f}:color=black")
-                    elif sc_t_in in ("flash_cut", "soft_flash") and i > 0:
-                        if asset_kind == "image":
-                            t_parts.append("eq=brightness='if(lt(t,0.28),0.72*exp(-10*t),0)':eval=frame")
-                            foley_events.append((start_sec, "shutter"))
-                        else:
-                            t_parts.append(f"fade=t=in:st=0:d={min(0.18, exact_dur * 0.15):.3f}:color=white@0.6")
-                    if sc_t_out == "dip_black":
-                        t_parts.append(f"fade=t=out:st={fade_out_st:.3f}:d={fade_dur:.3f}:color=black")
-                    trans_filter = ",".join(t_parts)
-                elif trans_mode != TransitionStyle.CUT and exact_dur >= 1.0 and not use_slider:
-                    chosen = trans_mode
-                    if trans_mode == TransitionStyle.RANDOM:
-                        chosen = rng.choice(["dip_black", "soft_fade", "soft_flash", "cut"])
-
-                    fade_dur = min(0.35, exact_dur * 0.25)
-                    fade_out_st = max(0.0, exact_dur - fade_dur)
-                    if chosen == "dip_black" or chosen == TransitionStyle.DIP_TO_BLACK:
-                        if i > 0:
-                            trans_filter = f"fade=t=in:st=0:d={fade_dur:.3f}:color=black,fade=t=out:st={fade_out_st:.3f}:d={fade_dur:.3f}:color=black"
-                        else:
-                            trans_filter = f"fade=t=out:st={fade_out_st:.3f}:d={fade_dur:.3f}:color=black"
-                    elif chosen == "soft_fade" or chosen == TransitionStyle.CROSSFADE:
-                        if i > 0:
-                            trans_filter = f"fade=t=in:st=0:d={fade_dur:.3f}:color=black"
-                    elif chosen == "soft_flash":
-                        if i > 0:
-                            if asset_kind == "image":
-                                # #16 Magnesium Flashbulb bloom decay
-                                trans_filter = "eq=brightness='if(lt(t,0.28),0.72*exp(-10*t),0)':eval=frame"
-                                foley_events.append((start_sec, "shutter"))
-                            else:
-                                flash_d = min(0.18, exact_dur * 0.15)
-                                trans_filter = f"fade=t=in:st=0:d={flash_d:.3f}:color=white@0.6"
+                    trans_filter = f"fade=t=in:st=0:d={fade_dur:.3f}:color=black"
+                elif sc_t_in in ("flash_cut", "soft_flash") and i > 0 and exact_dur >= 1.0 and not use_slider:
+                    if asset_kind == "image":
+                        t_b = "eq=brightness='if(lt(t,0.28),0.72*exp(-10*t),0)':eval=frame"
+                        trans_filter = t_b
+                        foley_events.append((start_sec, "shutter"))
+                    else:
+                        trans_filter = f"fade=t=in:st=0:d={min(0.18, exact_dur * 0.15):.3f}:color=white@0.6"
 
                 # #6 Ink Rubber-Stamps & Typewriter Lower Thirds (on still-image scenes)
                 stamp_png: Optional[Path] = None
@@ -568,10 +549,19 @@ class VideoRenderer:
                 overlay_path = getattr(sc, "overlay_video_path", None)
                 has_overlay = bool(overlay_path and Path(overlay_path).exists())
                 dshot = getattr(sc, "director_shot", None)
-                narr_cue = getattr(dshot, "narrator_cue", None) if dshot else None
+                narr_cue = getattr(sc, "narrator_cue", None) or (getattr(dshot, "narrator_cue", None) if dshot else None)
+                cue_explicit_show = isinstance(narr_cue, dict) and bool(narr_cue.get("show", False))
+                if cue_explicit_show and not has_narrator_ovl:
+                    raise RuntimeError(
+                        f"Narrator overlay missing for scene '{getattr(sc, 'scene_id', i)}' "
+                        "which has narrator_cue.show=True. Refusing to silently skip a cued narrator."
+                    )
                 want_narrator = has_narrator_ovl and (
-                    (asset_kind == "video" and (narr_cue is None or narr_cue.get("show", True)))
-                    or (getattr(sc, "is_framed_archival", False) and (narr_cue is None or narr_cue.get("show", True)))
+                    cue_explicit_show
+                    or (
+                        narr_cue is None
+                        and (asset_kind == "video" or getattr(sc, "is_framed_archival", False))
+                    )
                 )
                 if want_narrator:
                     extra_in = []

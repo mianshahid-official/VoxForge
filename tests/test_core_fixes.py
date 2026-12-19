@@ -613,7 +613,8 @@ class TestPipelineAndValidatorRegressions(unittest.TestCase):
             SubtitleEngine.generate_ass_subtitles(nar, str(ass_path), config=cfg, scenes=[sc_banner, sc_still])
             ass_txt = ass_path.read_text(encoding="utf-8")
             self.assertNotIn("\\fscx150", ass_txt)
-            self.assertNotIn("MAP", ass_txt)
+            # Per Fix 3: subtitles now render on maps too unless explicitly disabled via show_subtitles=False
+            self.assertIn("MAP", ass_txt)
             self.assertIn("\\{WORLD\\}", ass_txt)
 
 

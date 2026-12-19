@@ -51,6 +51,7 @@ def _valid_pass_responses():
                 "camera_motion": "static", "transition_in": "cut", "transition_out": "crossfade",
                 "overlay_intent": "", "content_brief": "Closed border gate at dawn",
                 "continuity_state": {"who": ["guard"], "where": "border", "when": "dawn"}, "setup_id": "setup_border_01", "is_hook": True,
+                "narrator_cue": {"show": True, "side": "left", "pose": "present", "role": "presenting framed still"},
             },
             {
                 "visual_id": "002", "start_word_idx": 6, "end_word_idx": 12, "start_time": 2.4, "end_time": 5.2, "duration": 2.8,
@@ -58,6 +59,7 @@ def _valid_pass_responses():
                 "camera_motion": "static", "transition_in": "crossfade", "transition_out": "cut",
                 "overlay_intent": "", "content_brief": "Map of halted shipping lanes",
                 "continuity_state": {"who": [], "where": "northern port", "when": "dawn"}, "setup_id": "setup_map_02", "is_hook": False,
+                "narrator_cue": {"show": False, "side": "right", "pose": "idle", "role": ""},
             },
         ],
     })

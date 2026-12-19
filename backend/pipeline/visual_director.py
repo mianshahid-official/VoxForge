@@ -30,6 +30,7 @@ from app.models.director_plan import (
     DirectorPlan,
     DirectorVisual,
     HookDesign,
+    NarratorCue,
 )
 from app.models.planning import StoryIntelligence
 from app.models.scene import VisualScene
@@ -206,6 +207,12 @@ def _extract_json_payload(raw: str) -> Any:
                 return json.loads(m.group(0))
             except Exception:
                 continue
+    try:
+        repaired = BaseInferenceEngine.repair_and_parse_json(txt)
+        if isinstance(repaired, (dict, list)) and repaired:
+            return repaired
+    except Exception:
+        pass
     raise ValueError(f"Director LLM returned non-JSON output: {txt[:240]}")
 
 
@@ -268,6 +275,7 @@ def validate_director_plan(
 
     covered: Dict[int, List[str]] = {}
     prev_end_idx = -1
+    prev_word_end_for_gap = -1
     prev_end_time: Optional[float] = None
     seen_setups: Dict[str, str] = {}
     prev_combo: Optional[Tuple[str, str]] = None
@@ -301,14 +309,16 @@ def validate_director_plan(
                 f"word-timestamp duration {true_dur:.3f}s."
             )
 
-        # 2. Timing gaps/overlaps (against authoritative word timestamps)
+        # 2. Timing gaps/overlaps (only flag LLM-introduced gaps, not natural TTS silence between contiguous words)
         if prev_end_time is not None:
             gap = round(true_start - prev_end_time, 3)
-            if gap > 0.25:
+            is_natural_tts_pause = (v.start_word_idx == prev_word_end_for_gap + 1)
+            if gap > 0.25 and not is_natural_tts_pause:
                 violations.append(f"Visual {v.visual_id}: timeline gap of {gap:.2f}s before start ({true_start:.2f}s).")
             elif gap < -0.15:
                 violations.append(f"Visual {v.visual_id}: timeline overlap of {abs(gap):.2f}s at start ({true_start:.2f}s).")
         prev_end_time = true_end
+        prev_word_end_for_gap = v.end_word_idx
 
         # 3. Duration bounds (strict 1-5s with float rounding tolerance only)
         if true_dur < (min_d - fp_tol):
@@ -401,6 +411,48 @@ def validate_director_plan(
             if got_c != exp_c:
                 violations.append(
                     f"Per-modality quota mismatch for '{mod}': expected {exp_c}, got {got_c}."
+                )
+
+    # 10. Narrator cues validation (when narrator_enabled for style)
+    if quotas.get("narrator_enabled", False) and enforce_exact_quota:
+        min_nr = float(quotas.get("narrator_min_ratio", 0.30))
+        max_nr = float(quotas.get("narrator_max_ratio", 0.40))
+        max_gap = int(quotas.get("narrator_max_gap", 3))
+        shown_count = 0
+        consec_absent = 0
+        hook_vid = plan.hook_design.visual_id if plan.hook_design else ""
+        for v in plan.visuals:
+            if v.narrator_cue is None:
+                violations.append(f"Visual {v.visual_id}: missing narrator_cue.")
+                consec_absent += 1
+                continue
+            if v.narrator_cue.side not in ("left", "right"):
+                violations.append(f"Visual {v.visual_id}: narrator_cue.side must be 'left' or 'right', got '{v.narrator_cue.side}'.")
+            if v.narrator_cue.show:
+                shown_count += 1
+                consec_absent = 0
+            else:
+                consec_absent += 1
+                if consec_absent > max_gap:
+                    violations.append(
+                        f"Visual {v.visual_id}: {consec_absent} consecutive visuals without narrator (max allowed {max_gap})."
+                    )
+            if hook_vid and v.visual_id == hook_vid and not v.narrator_cue.show:
+                violations.append(f"Visual {v.visual_id}: opening hook must have narrator_cue.show=True.")
+        if plan.visuals:
+            n_vis = len(plan.visuals)
+            actual_nr = shown_count / float(n_vis)
+            min_allowed = max(1, int(round(min_nr * n_vis))) if n_vis <= 3 else None
+            if min_allowed is not None:
+                if shown_count < min_allowed:
+                    violations.append(
+                        f"Narrator quota mismatch: shown in {shown_count}/{n_vis} ({actual_nr:.0%}), "
+                        f"expected at least {min_allowed} (hook included)."
+                    )
+            elif actual_nr < min_nr - 0.05 or actual_nr > max_nr + 0.05:
+                violations.append(
+                    f"Narrator quota mismatch: shown in {shown_count}/{n_vis} ({actual_nr:.0%}), "
+                    f"expected {min_nr:.0%}-{max_nr:.0%}."
                 )
 
     return violations
@@ -674,7 +726,9 @@ class VisualDirector:
             f"WORD STREAM:\n{word_stream}\n\n"
             "Return JSON: {\"beats\": [{\"start_word_idx\": int, \"end_word_idx\": int, "
             "\"content_brief\": str, \"continuity_state\": {\"who\": [str], \"where\": str, \"when\": str}}]}\n"
-            "Every beat MUST last strictly between 1.0s and 5.0s."
+            "STRICT IDEA-CUT RULE: Compute (words[end].end - words[start].start) for EVERY beat. "
+            "Every single beat MUST be strictly >= 1.2s and <= 4.8s (NEVER > 5.0s!). "
+            "If a sentence lasts longer than 4.8s, split it into multiple visual shots (wide -> close-up -> detail/map/document)."
         )
         raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.2, max_tokens=16000)
         parsed = _extract_json_payload(raw)
@@ -754,8 +808,12 @@ class VisualDirector:
             f"BEATS:\n{json.dumps(beats_summary, ensure_ascii=False)}\n\n"
             "Return JSON: {\"hook_design\": {\"visual_id\": \"001\", \"strategy\": str, \"rationale\": str}, "
             "\"visuals\": [{visual_id, start_word_idx, end_word_idx, start_time, end_time, duration, "
-            "modality, modality_rationale, framing, camera_motion, transition_in, transition_out, "
-            "overlay_intent, content_brief, continuity_state, setup_id, is_hook}]}"
+            "modality, modality_rationale, framing, camera_motion, transition_in, "
+            "overlay_intent, content_brief, continuity_state, setup_id, is_hook, "
+            "narrator_cue: {show: bool, side: 'left'|'right', pose: 'present'|'point'|'idle'|'wave', role: str}, "
+            "show_subtitles: true, map_focus: [str], era_year: int|null, route_endpoints: [str], card_data: obj|null}]}"
+            "\nNARRATOR RULE: For narrator-enabled styles, include narrator_cue.show=true on ~35% of visuals (including the hook), "
+            "never more than 3 consecutive visuals without the narrator, alternating left/right to avoid covering key subjects/labels."
         )
         raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.25, max_tokens=16000)
         parsed = _extract_json_payload(raw)
@@ -850,6 +908,8 @@ class VisualDirector:
             )
             raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.15, max_tokens=16000)
             parsed = _extract_json_payload(raw)
+            if isinstance(parsed, list):
+                parsed = {"visuals": parsed}
             if not isinstance(parsed, dict) or not isinstance(parsed.get("visuals"), list):
                 raise ValueError(f"Pass 3 repair chunk {ci} did not return a 'visuals' array.")
             if ci == 1 and isinstance(parsed.get("hook_design"), dict):
@@ -885,6 +945,17 @@ class VisualDirector:
                 dur = round(max(0.001, float(item.get("duration") or (en_t - st_t))), 3)
             narr_txt = " ".join(w["word"] for w in words[max(0, s_idx) : min(n_words, e_idx + 1)])
             cs_raw = item.get("continuity_state") if isinstance(item.get("continuity_state"), dict) else {}
+            nc_raw = item.get("narrator_cue")
+            narr_cue = (
+                NarratorCue(
+                    show=bool(nc_raw.get("show", False)),
+                    side=str(nc_raw.get("side") or "right").strip().lower(),
+                    pose=str(nc_raw.get("pose") or "idle").strip().lower(),
+                    role=str(nc_raw.get("role") or "").strip(),
+                )
+                if isinstance(nc_raw, dict)
+                else None
+            )
             out.append(DirectorVisual(
                 visual_id=vid,
                 start_word_idx=s_idx,
@@ -898,7 +969,6 @@ class VisualDirector:
                 framing=str(item.get("framing") or "medium").strip().lower(),
                 camera_motion=str(item.get("camera_motion") or "static").strip().lower(),
                 transition_in=str(item.get("transition_in") or "cut").strip().lower(),
-                transition_out=str(item.get("transition_out") or "cut").strip().lower(),
                 overlay_intent=str(item.get("overlay_intent") or "").strip(),
                 content_brief=str(item.get("content_brief") or "").strip(),
                 continuity_state=ContinuityState(
@@ -908,6 +978,12 @@ class VisualDirector:
                 ),
                 setup_id=str(item.get("setup_id") or "").strip(),
                 is_hook=(bool(hook_vid) and vid == hook_vid) or bool(item.get("is_hook", False)),
+                narrator_cue=narr_cue,
+                show_subtitles=bool(item.get("show_subtitles", True)),
+                map_focus=[str(x) for x in (item.get("map_focus") or [])],
+                era_year=(int(item["era_year"]) if item.get("era_year") is not None else None),
+                route_endpoints=[str(x) for x in (item.get("route_endpoints") or [])],
+                card_data=(item.get("card_data") if isinstance(item.get("card_data"), dict) else None),
             ))
         return out
 
@@ -971,11 +1047,16 @@ class VisualDirector:
                 visual_purpose=v.modality_rationale,
                 framing_suggestion=v.framing,
                 camera_motion=v.camera_motion,
-                transition_in=v.transition_in,
-                transition_out=v.transition_out,
+                transition_in=v.transition_in or "cut",
                 overlay_intent=v.overlay_intent,
                 setup_id=v.setup_id,
                 director_plan_visual_id=v.visual_id,
                 is_hook=v.is_hook,
+                narrator_cue=(v.narrator_cue.model_dump() if v.narrator_cue else None),
+                show_subtitles=v.show_subtitles,
+                map_focus=list(v.map_focus),
+                era_year=v.era_year,
+                route_endpoints=list(v.route_endpoints),
+                card_data=v.card_data,
             ))
         return scenes
