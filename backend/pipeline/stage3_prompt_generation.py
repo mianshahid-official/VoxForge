@@ -184,6 +184,24 @@ class Stage3PromptGeneration:
         def _run_map_pipeline():
             if not map_scenes and not motion_scenes and not stick_scenes and not overlay_scenes:
                 return
+            from backend.inference.engine import MockInferenceEngine
+            _is_mock = isinstance(engine, MockInferenceEngine) or any(
+                isinstance(v, MockInferenceEngine) for v in getattr(engine, "__dict__", {}).values()
+            )
+            if _is_mock and not kwargs.get("render_maps_in_mock"):
+                for m_sc in map_scenes:
+                    m_sc.prompt = m_sc.prompt or f"[MAP ANIMATION - MOCK] {m_sc.visual_subject}"
+                    m_sc.generation_status = "generated"
+                    m_sc.is_validated = True
+                for s_sc in stick_scenes:
+                    s_sc.prompt = s_sc.prompt or f"[STICKADOX ANIMATION - MOCK] {s_sc.visual_subject}"
+                    s_sc.generation_status = "generated"
+                    s_sc.is_validated = True
+                for mo_sc in motion_scenes:
+                    mo_sc.prompt = mo_sc.prompt or f"[MOTION GRAPHIC - MOCK] {mo_sc.visual_subject}"
+                    mo_sc.generation_status = "generated"
+                    mo_sc.is_validated = True
+                return
             from pathlib import Path
             from app.core.map_engine import MapEngine
             from app.core.motion_engine import MotionGraphicsEngine

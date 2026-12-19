@@ -37,11 +37,19 @@ _model_lock = threading.Lock()
 def get_inference_engine() -> BaseInferenceEngine:
     global _active_engine
     if _active_engine is None:
+        import os
         try:
             from backend.inference.engine import GroqInferenceEngine
             _active_engine = GroqInferenceEngine()
-        except Exception:
-            _active_engine = MockInferenceEngine()
+        except Exception as exc:
+            if os.environ.get("VOXFORGE_ALLOW_MOCK_ENGINE") == "1":
+                _active_engine = MockInferenceEngine()
+            else:
+                raise RuntimeError(
+                    f"Failed to construct GroqInferenceEngine: {exc}. "
+                    "Refusing to silently fall back to MockInferenceEngine "
+                    "(set VOXFORGE_ALLOW_MOCK_ENGINE=1 only for explicit mock runs/tests)."
+                ) from exc
     return _active_engine
 
 

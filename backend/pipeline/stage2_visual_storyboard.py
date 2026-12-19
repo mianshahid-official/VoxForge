@@ -39,10 +39,11 @@ class Stage2VisualStoryboard:
         max_duration: float = 6.0,
         progress_callback: Optional[Callable[[int, int, str], None]] = None,
         cancel_check: Optional[Callable[[], bool]] = None,
-        animation_ratio: float = 0.0,
+        animation_ratio: Optional[float] = None,
         language: str = "en",
         director_plan: Optional[Any] = None,
         project_dir: Optional[Any] = None,
+        force_regenerate_plan: bool = False,
     ) -> List[VisualScene]:
         """
         Builds the complete structured visual storyboard.
@@ -51,8 +52,9 @@ class Stage2VisualStoryboard:
         if config:
             min_dur = getattr(config, "min_duration", min_duration) or min_duration
             max_dur = getattr(config, "max_duration", max_duration) or max_duration
-            if not animation_ratio:
-                animation_ratio = float(getattr(config, "animation_ratio", 0.0) or 0.0)
+            if animation_ratio is None:
+                cfg_ratio = getattr(config, "animation_ratio", None)
+                animation_ratio = None if cfg_ratio is None else float(cfg_ratio)
             if not language or language == "en":
                 language = str(getattr(config, "language", "en") or "en")
         else:
@@ -65,30 +67,59 @@ class Stage2VisualStoryboard:
         if user_visual_ideas and user_visual_ideas.strip():
             items = parse_visual_breakdown_text(user_visual_ideas.strip())
             if items:
+                print(
+                    f"[DIRECTOR BYPASS] Executing user-supplied storyboard breakdown "
+                    f"({len(items)} items); Director generation skipped.",
+                    flush=True,
+                )
                 scenes = align_visuals_with_timestamps(
                     visual_items=items,
                     narration=narration,
                     total_audio_duration=narration.duration_seconds if narration else None
                 )
 
-        # Case B: Execute pre-built or newly created VisualDirector plan (primary path)
+        # Case B: Execute pre-built or existing validated director_plan.json (primary path)
         used_director = False
+        active_sid = getattr(style_preset, "id", "") if style_preset else ""
         if not scenes and director_plan is not None:
             from backend.pipeline.visual_director import VisualDirector
             scenes = VisualDirector.plan_to_scenes(director_plan)
             used_director = True
 
+        if not scenes and project_dir is not None and not force_regenerate_plan:
+            from backend.pipeline.visual_director import VisualDirector
+            existing_plan, reasons = VisualDirector.load_validated_plan(
+                project_dir=Path(project_dir),
+                narration=narration,
+                script_text=story_text,
+                style_id=active_sid,
+                animation_ratio=animation_ratio,
+            )
+            if existing_plan is not None:
+                print(
+                    f"[DIRECTOR] Loaded and validated existing director_plan.json "
+                    f"({existing_plan.total_visuals} visuals); skipping regeneration.",
+                    flush=True,
+                )
+                scenes = VisualDirector.plan_to_scenes(existing_plan)
+                used_director = True
+            elif reasons and reasons[0] != "director_plan.json not found":
+                print(
+                    "[DIRECTOR] Existing director_plan.json invalid — regenerating. Reason(s):\n"
+                    + "\n".join(f"  - {r}" for r in reasons[:10]),
+                    flush=True,
+                )
+
         if not scenes and engine is not None:
             from backend.pipeline.visual_director import VisualDirector
-            active_sid = getattr(style_preset, "id", "") if style_preset else ""
-            # Use style default ratio only when caller did not explicitly provide one
+            # None = style quota default; 0.0 = strictly 0% animated
             plan = VisualDirector.create_plan(
                 script_text=story_text,
                 narration=narration,
                 story_intelligence=story_intelligence,
                 style_id=active_sid,
                 engine=engine,
-                animation_ratio=(float(animation_ratio) if animation_ratio and float(animation_ratio) > 0.0 else None),
+                animation_ratio=animation_ratio,
                 language=language,
                 project_dir=project_dir,
                 progress_callback=progress_callback,
@@ -304,235 +335,3 @@ class Stage2VisualStoryboard:
                     "Over-the-shoulder perspective framing subject against environment"
                 ]
                 scene.composition = shot_rotations[idx % len(shot_rotations)]
-
-    @classmethod
-    def _format_bible_context(cls, intel: StoryIntelligence) -> str:
-        """Summarizes Stage 1 StoryIntelligence into compact context for storyboard writing."""
-        parts = []
-        if intel.story_summary:
-            parts.append(f"Summary: {intel.story_summary[:400]}")
-        if intel.historical_or_setting_period:
-            parts.append(f"Setting/Period: {intel.historical_or_setting_period}")
-        if intel.characters:
-            char_lines = [
-                f"- {c.get('name', 'Character')}: {c.get('physical_description', '')} | Gear: {c.get('clothing_and_gear', '')}".strip()
-                for c in intel.characters[:8]
-            ]
-            parts.append("Characters:\n" + "\n".join(char_lines))
-        if intel.environments:
-            env_lines = [
-                f"- {e.get('name', 'Location')}: {e.get('architectural_style', '')} | {e.get('lighting_and_atmosphere', '')}".strip()
-                for e in intel.environments[:8]
-            ]
-            parts.append("Environments:\n" + "\n".join(env_lines))
-        if intel.objects_and_props:
-            obj_lines = [
-                f"- {o.get('name', 'Object')}: {o.get('visual_description', '')}".strip()
-                for o in intel.objects_and_props[:8]
-            ]
-            parts.append("Key Props:\n" + "\n".join(obj_lines))
-        if intel.visual_continuity_rules:
-            parts.append("Continuity Rules: " + "; ".join(str(r) for r in intel.visual_continuity_rules[:6]))
-        return "\n".join(parts) or "(No additional bible context)"
-
-    @classmethod
-    def _describe_scene_batch(
-        cls,
-        batch: List[VisualScene],
-        all_scenes: List[VisualScene],
-        index_of: Dict[str, int],
-        bible_ctx: str,
-        engine: BaseInferenceEngine,
-        context_window: int = 3,
-        style_id: str = "",
-        animation_ratio: float = 0.0,
-        language: str = "en",
-    ) -> Dict[str, Dict[str, Any]]:
-        """Requests concrete visual descriptions for one batch with ±context_window lines."""
-        first_idx = index_of[batch[0].scene_id]
-        last_idx = index_of[batch[-1].scene_id]
-        before = all_scenes[max(0, first_idx - context_window):first_idx]
-        after = all_scenes[last_idx + 1:last_idx + 1 + context_window]
-
-        ctx_before = "\n".join(f"  ({s.scene_id}) {s.narration_excerpt}" for s in before) or "  (start of story)"
-        ctx_after = "\n".join(f"  ({s.scene_id}) {s.narration_excerpt}" for s in after) or "  (end of story)"
-        target_lines = "\n".join(f"{s.scene_id}: {s.narration_excerpt}" for s in batch)
-
-        system_prompt = (
-            "You are a master visual storyboard director. For each numbered narration line, "
-            "design a concrete, distinct on-screen visual scene grounded in the Production Bibles. "
-            "NEVER repeat or copy the narration text. Return ONLY a valid JSON array."
-        )
-        user_prompt = f"""Active Visual Style ID: {style_id or "default"}
-
-STORY & PRODUCTION BIBLE:
-{bible_ctx}
-
-RULES:
-1. Show the literal, concrete visual content of THAT narration line: specific subject, action, environment, lighting, weather, and named Bible props. NEVER write generic placeholders or echo the narration ("Depicts: ...").
-2. Ground characters, locations, and props in the Production Bible above whenever applicable, and vary locations accurately as the story moves (do NOT repeat the same location for unrelated lines).
-3. Abstract facts, numbers, dates, or transitions -> translate into one concrete, specific visual (e.g., ledgers, newspapers, maps, brass plaques, architecture, crowds, machinery) that fits the exact era and setting.
-4. Maintain continuity of location, wardrobe, lighting, and characters with neighbouring lines unless the narration shifts.
-5. NEVER include written text instructions, speech bubbles, split panels, or art-style/medium words (no "photorealistic", "3D", "cartoon", "illustration").
-6. Keep visual_description to 2-3 vivid present-tense sentences (35-65 words).
-7. Map Modality ("tactical_map"): Set "visual_modality": "tactical_map" WHENEVER the line or visual depicts macro geography, a map of any country/empire/region, borders, seas, offshore oil/gas fields, pipelines/railways/routes, naval voyages, battlefronts, or "across the channel/border/sea" (NEVER tag a map as "cinematic_scene"; NEVER use map for indoor rooms/portraits; avoid >2 consecutive maps). When "tactical_map", also include "map_spec":
-   - Use "engine": "mapcast" (basemap "imperial_atlas") for country/empire highlights, split borders, globe dives, flights, or data choropleths — using ONLY non-blue Imperial faction colors (#B93632 crimson, #6F3B6E plum, #C88F36 gold, #A8894B tan; blue is strictly for oceans). Never label all of Russia as "SIBERIA"; use "RUSSIA\\n(Siberia)" or highlight regional oblasts.
-   - Use "engine": "geomap" (theme "oldatlas") for animated pipelines/routes ("line"), 3D vehicles ("model3d"), blasts ("strike"), advancing fronts ("capture"), or bar/counter charts ("chart") with a "banner": {{"tab": "YEAR", "title": "...", "sub": "..."}}. For open-sea/offshore points, set camera.offshore=true, zoomA/zoomB in 5.5-6.0 so neighboring coastlines remain visible, and add a dashed distance line.
-8. Stickadox & Motion Modality Selection:
-   - Set "visual_modality": "data_counter" whenever the line highlights concrete numbers, GDP figures, dollars, percentages, or numeric jumps (e.g. "$34,000", "$2B to $28B", "9-10%", "Prozent", "Milliarden", "Millionen") so the animated stat counter displays the real figures.
-   - Set "visual_modality": "historical_document" for quoted treaties, decrees, laws, or newspaper headlines ("Vertrag", "Gesetz", "Erlass").
-   - Set "visual_modality": "stickadox_scene" for A-vs-B comparisons ("VerdictCards"), investigations/case dossiers ("CaseFileDossier"), or human/system analogies & character reactions ("SideStage" / "EcuReaction") — avoid >2 consecutive. Choose modality strictly from what the spoken words convey, respecting the configured animation ratio ({animation_ratio:.2f}).
-9. Opening Hook (Scenes #001-#003): Make at least 1-2 of the first 3 scenes a high-energy animated hook ("stickadox_scene" or "tactical_map") so the first few seconds immediately grab viewer attention.
-10. Layered Alpha Overlays ("overlay_specs"): Actively add an "overlay_specs" array (1 item) on ~10-15% of "cinematic_scene" or "tactical_map" scenes that mention a specific year/date, statistic, percentage, or short quoted phrase — rendered as a transparent alpha overlay on top of the photo/map: e.g. [{{"engine": "motion", "kind": "stat_timeline", "headline": "SHORT TITLE", "metric_label": "METRIC", "start_value": 2, "target_value": 28, "suffix": "%"}}] or [{{"engine": "stickadox", "template": "BlueprintHud", "hudConfig": {{"type": "StatBar", "header": "KEY STAT", "fromPct": 0, "toPct": 85}}}}]. For scenes without numbers/dates/quotes, set "overlay_specs": [].
-{"" if str(language or "en").lower().startswith("en") else f"11. Language Rule ({language}): Keep Bible character/location names normalized in base nominative form without inflections."}
-
-CONTEXT BEFORE (read-only, do not output):
-{ctx_before}
-
-LINES TO STORYBOARD (answer EVERY scene_id):
-{target_lines}
-
-CONTEXT AFTER (read-only, do not output):
-{ctx_after}
-
-Return ONLY a JSON array of objects, one per target line:
-[{{"scene_id": "001", "environment": "exact Bible location or specific setting", "characters": ["Bible character name if present"], "visual_subject": "short concrete subject", "visual_idea": "one-line visual concept", "visual_description": "concrete present-tense visual scene", "camera_framing": "shot type & angle", "visual_modality": "cinematic_scene", "map_spec": null, "overlay_specs": []}}]"""
-
-        raw = engine.generate_text(
-            prompt=user_prompt,
-            system_prompt=system_prompt,
-            temperature=0.3,
-            max_tokens=8192,
-        )
-        parsed = BaseInferenceEngine.repair_and_parse_json(raw)
-        items = parsed.get("items", parsed) if isinstance(parsed, dict) else parsed
-        if isinstance(parsed, dict) and not isinstance(items, list):
-            for v in parsed.values():
-                if isinstance(v, list):
-                    items = v
-                    break
-
-        wanted = {s.scene_id for s in batch}
-        out: Dict[str, Dict[str, Any]] = {}
-        if isinstance(items, list):
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
-                sid = str(item.get("scene_id", "")).strip()
-                if sid not in wanted and sid.isdigit():
-                    sid = f"{int(sid):03d}"
-                if sid in wanted and item.get("visual_description"):
-                    raw_chars = item.get("characters") or []
-                    if isinstance(raw_chars, str):
-                        raw_chars = [c.strip() for c in raw_chars.split(",") if c.strip()]
-                    raw_mod = str(item.get("visual_modality", "cinematic_scene")).strip().lower()
-                    allowed_mods = ("tactical_map", "stickadox_scene", "historical_document", "data_counter", "infographic_chart", "cinematic_scene")
-                    mod = raw_mod if raw_mod in allowed_mods else "cinematic_scene"
-                    raw_ms = item.get("map_spec")
-                    map_spec = raw_ms if (mod == "tactical_map" and isinstance(raw_ms, dict)) else None
-                    raw_ovl = item.get("overlay_specs")
-                    overlay_specs = [ov for ov in raw_ovl if isinstance(ov, dict)] if (mod in ("cinematic_scene", "tactical_map") and isinstance(raw_ovl, list)) else []
-                    out[sid] = {
-                        "environment": str(item.get("environment", "")).strip(),
-                        "characters": [str(c).strip() for c in raw_chars if str(c).strip()] if isinstance(raw_chars, list) else [],
-                        "visual_subject": str(item.get("visual_subject", "")).strip(),
-                        "visual_idea": str(item.get("visual_idea", "")).strip(),
-                        "visual_description": str(item.get("visual_description", "")).strip(),
-                        "camera_framing": str(item.get("camera_framing", "")).strip(),
-                        "visual_modality": mod,
-                        "map_spec": map_spec,
-                        "overlay_specs": overlay_specs,
-                    }
-        return out
-
-    @classmethod
-    def _derive_batch_size(cls, engine: BaseInferenceEngine, requested: int = 40) -> int:
-        """Derives storyboard batch size from the engine's current output token cap (up to 40 for Gemini)."""
-        cap = 950
-        accessor = getattr(engine, "current_effective_max_tokens", None)
-        if callable(accessor):
-            try:
-                cap = int(accessor(950))
-            except Exception:
-                cap = 950
-        # ~190 output tokens per storyboard scene JSON object
-        return max(2, min(int(requested), cap // 190))
-
-    @classmethod
-    def _write_visual_scenes_with_llm(
-        cls,
-        scenes: List[VisualScene],
-        story_intelligence: StoryIntelligence,
-        style_preset: Optional[VisualStylePreset],
-        engine: BaseInferenceEngine,
-        batch_size: int = 40,
-        progress_callback: Optional[Callable[[int, int, str], None]] = None,
-        cancel_check: Optional[Callable[[], bool]] = None,
-        animation_ratio: float = 0.0,
-        language: str = "en",
-    ) -> None:
-        """Populates concrete visual descriptions on sliced scenes using batched LLM calls."""
-        bible_ctx = cls._format_bible_context(story_intelligence)
-        index_of = {s.scene_id: i for i, s in enumerate(scenes)}
-        results: Dict[str, Dict[str, Any]] = {}
-        total = len(scenes)
-
-        active_sid = getattr(style_preset, "id", "") if style_preset else ""
-        idx = 0
-        while idx < total:
-            if cancel_check and cancel_check():
-                return
-            step = cls._derive_batch_size(engine, batch_size)
-            batch = scenes[idx:idx + step]
-            try:
-                results.update(cls._describe_scene_batch(batch, scenes, index_of, bible_ctx, engine, style_id=active_sid, animation_ratio=animation_ratio, language=language))
-            except Exception as exc:
-                print(f"[Stage2VisualStoryboard] Batch {batch[0].scene_id}-{batch[-1].scene_id} failed: {exc}")
-            idx += len(batch)
-            if progress_callback:
-                progress_callback(min(idx, total), total, f"Writing storyboard scenes ({min(idx, total)}/{total})...")
-
-        # Retry passes for any scenes missed in pass 1 (progressively smaller batches)
-        for retry_cap in (10, 3):
-            missing = [s for s in scenes if s.scene_id not in results]
-            if not missing:
-                break
-            retry_idx = 0
-            while retry_idx < len(missing):
-                if cancel_check and cancel_check():
-                    return
-                step = min(retry_cap, cls._derive_batch_size(engine, retry_cap))
-                batch = missing[retry_idx:retry_idx + step]
-                try:
-                    results.update(cls._describe_scene_batch(batch, scenes, index_of, bible_ctx, engine, style_id=active_sid, animation_ratio=animation_ratio, language=language))
-                except Exception as exc:
-                    print(f"[Stage2VisualStoryboard] Retry batch failed: {exc}")
-                retry_idx += len(batch)
-                if progress_callback:
-                    progress_callback(len(results), total, f"Refining storyboard scenes ({len(results)}/{total})...")
-
-        for scene in scenes:
-            data = results.get(scene.scene_id)
-            if not data:
-                continue
-            if data.get("environment"):
-                scene.environment = data["environment"]
-                scene.location_id = data["environment"]
-            if data.get("characters"):
-                scene.character_ids = data["characters"]
-            if data.get("visual_subject"):
-                scene.visual_subject = data["visual_subject"]
-            if data.get("visual_idea"):
-                scene.visual_idea = data["visual_idea"]
-            if data.get("visual_description"):
-                scene.visual_description = data["visual_description"]
-            if data.get("camera_framing"):
-                scene.composition = data["camera_framing"]
-            mod = data.get("visual_modality")
-            if mod in ("tactical_map", "stickadox_scene", "historical_document", "data_counter", "infographic_chart", "cinematic_scene"):
-                scene.visual_modality = mod
-                if mod == "tactical_map" and data.get("map_spec"):
-                    scene.map_spec = data["map_spec"]
-            if data.get("overlay_specs"):
-                scene.overlay_specs = data["overlay_specs"]
-

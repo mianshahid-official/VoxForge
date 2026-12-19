@@ -63,6 +63,7 @@ class DirectorPlan(BaseModel):
     total_words: int = Field(default=0)
     total_duration: float = Field(default=0.0)
     modality_counts: Dict[str, int] = Field(default_factory=dict)
+    target_modality_counts: Dict[str, int] = Field(default_factory=dict)
     target_animated_count: int = Field(default=0)
     target_still_count: int = Field(default=0)
     hook_design: Optional[HookDesign] = None

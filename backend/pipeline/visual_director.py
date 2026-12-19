@@ -3,18 +3,22 @@
 
 Single source of truth for scene cuts, modality choices, framing, camera motion,
 transitions, overlay intent, continuity state, unique setup IDs, and opening hook.
-Outputs `director_plan.json` per project.
+Outputs `director_plan.json` per project (and `director_plan.failed.json` on failure).
 
 Rules:
 - Director system prompt is loaded from `config/system_prompts/visual_director.txt`
   (fails loudly if missing; zero silent fallback).
-- Quotas are loaded from `config/director_quotas.json`.
-- Pass 3 validation is deterministic and fails loudly via `DirectorValidationError`
-  after up to 3 LLM repair rounds. Never silently relabels or forces scenes.
+- Quotas (including per-modality weights) are loaded from `config/director_quotas.json`.
+- Pass 1, Pass 2, and Pass 3 repair are all chunked by `chunk_word_limit` with continuity
+  carried across chunks; validation always runs on the whole plan.
+- Pass 3 validation recomputes durations directly from word timestamps (float-rounding
+  tolerance only), enforces exact per-modality quotas, and fails loudly via
+  `DirectorValidationError` after up to 3 LLM repair rounds.
 """
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -62,9 +66,7 @@ def load_director_prompt() -> str:
 def load_director_quotas(style_id: str) -> Dict[str, Any]:
     """Loads per-style director quotas from config/director_quotas.json. Fails loudly if missing."""
     if not QUOTAS_FILE.is_file():
-        raise FileNotFoundError(
-            f"Director quotas config missing at '{QUOTAS_FILE}'."
-        )
+        raise FileNotFoundError(f"Director quotas config missing at '{QUOTAS_FILE}'.")
     data = json.loads(QUOTAS_FILE.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or "default" not in data:
         raise ValueError(f"Invalid director quotas config at '{QUOTAS_FILE}'.")
@@ -82,6 +84,112 @@ def load_director_quotas(style_id: str) -> Dict[str, Any]:
         cfg.update(data["stickman_explainer"])
         return cfg
     return dict(data["default"])
+
+
+def resolve_exact_modality_quotas(
+    total_visuals: int,
+    ratio: float,
+    quotas: Dict[str, Any],
+) -> Dict[str, int]:
+    """
+    Deterministically resolves exact integer counts for every allowed modality
+    using largest-remainder apportionment across `modality_weights`.
+    Sums strictly to `total_visuals`.
+    """
+    allowed = list(quotas.get("allowed_modalities") or ALL_DIRECTOR_MODALITIES)
+    anim_allowed = [m for m in allowed if m in ANIMATED_MODALITIES]
+    clamped_ratio = max(0.0, min(1.0, float(ratio)))
+    target_anim = int(round(total_visuals * clamped_ratio)) if anim_allowed else 0
+    target_anim = max(0, min(total_visuals, target_anim))
+    target_still = total_visuals - target_anim
+
+    targets: Dict[str, int] = {m: 0 for m in allowed}
+    if "cinematic_scene" in allowed:
+        targets["cinematic_scene"] = target_still
+    else:
+        targets["cinematic_scene"] = target_still
+
+    if target_anim == 0 or not anim_allowed:
+        return targets
+
+    raw_weights = quotas.get("modality_weights") or {}
+    weights = [max(0.0, float(raw_weights.get(m, 0.0))) for m in anim_allowed]
+    w_sum = sum(weights)
+    if w_sum <= 0.0:
+        weights = [1.0 for _ in anim_allowed]
+        w_sum = float(len(anim_allowed))
+
+    exact_shares = [(m, target_anim * (w / w_sum)) for m, w in zip(anim_allowed, weights)]
+    floors = {m: int(math.floor(val)) for m, val in exact_shares}
+    assigned = sum(floors.values())
+    remainder = target_anim - assigned
+
+    # Largest fractional remainder first; deterministic tie-break by original order
+    ranked = sorted(
+        enumerate(exact_shares),
+        key=lambda item: (item[1][1] - floors[item[1][0]], -item[0]),
+        reverse=True,
+    )
+    for i in range(remainder):
+        m = ranked[i][1][0]
+        floors[m] += 1
+
+    for m, cnt in floors.items():
+        targets[m] = cnt
+    return targets
+
+
+def _allocate_chunk_targets(
+    chunk_sizes: List[int],
+    total_targets: Dict[str, int],
+) -> List[Dict[str, int]]:
+    """
+    Splits whole-plan exact `total_targets` across chunks so the sum across all
+    chunks equals `total_targets` EXACTLY for every modality.
+    """
+    total_v = sum(chunk_sizes)
+    if not chunk_sizes or total_v <= 0:
+        return [{} for _ in chunk_sizes]
+
+    per_chunk: List[Dict[str, int]] = [{m: 0 for m in total_targets} for _ in chunk_sizes]
+    for mod, target in total_targets.items():
+        if target <= 0:
+            continue
+        exact = [target * (sz / total_v) for sz in chunk_sizes]
+        floors = [int(math.floor(x)) for x in exact]
+        rem = target - sum(floors)
+        ranked = sorted(
+            range(len(chunk_sizes)),
+            key=lambda i: (exact[i] - floors[i], chunk_sizes[i] - floors[i], -i),
+            reverse=True,
+        )
+        for i in range(len(chunk_sizes)):
+            per_chunk[i][mod] = floors[i]
+        idx = 0
+        while rem > 0 and idx < len(ranked):
+            ci = ranked[idx]
+            per_chunk[ci][mod] += 1
+            rem -= 1
+            idx += 1
+
+    # Rebalance any chunk whose assigned sum exceeds/falls short of chunk_sizes[i]
+    for ci, sz in enumerate(chunk_sizes):
+        diff = sum(per_chunk[ci].values()) - sz
+        while diff > 0:
+            donor = max(
+                (m for m, c in per_chunk[ci].items() if c > 0),
+                key=lambda m: per_chunk[ci][m],
+            )
+            receiver = next(
+                (rj for rj in range(len(chunk_sizes)) if sum(per_chunk[rj].values()) < chunk_sizes[rj]),
+                None,
+            )
+            if receiver is None:
+                break
+            per_chunk[ci][donor] -= 1
+            per_chunk[receiver][donor] += 1
+            diff -= 1
+    return per_chunk
 
 
 def _extract_json_payload(raw: str) -> Any:
@@ -143,18 +251,21 @@ def validate_director_plan(
     """
     Deterministic Pass 3 validator. Returns list of human-readable violation strings
     (empty list == valid plan). Never mutates or silently fixes the plan.
+
+    Durations are ALWAYS recomputed from authoritative word timestamps (end - start)
+    with float-rounding tolerance only (0.005s).
     """
     violations: List[str] = []
     n_words = len(words)
-    min_d = float(quotas.get("min_duration", 1.0)) - 0.05
-    max_d = float(quotas.get("max_duration", 5.0)) + 0.05
+    min_d = float(quotas.get("min_duration", 1.0))
+    max_d = float(quotas.get("max_duration", 5.0))
+    fp_tol = 0.005
     allowed_mods = set(quotas.get("allowed_modalities") or ALL_DIRECTOR_MODALITIES)
     static_stills = quotas.get("still_camera_motion") == "static"
 
     if not plan.visuals:
         return ["Plan contains zero visuals."]
 
-    # 1. Word coverage (every word 0..n_words-1 assigned exactly once, contiguous)
     covered: Dict[int, List[str]] = {}
     prev_end_idx = -1
     prev_end_time: Optional[float] = None
@@ -163,7 +274,9 @@ def validate_director_plan(
 
     for v in plan.visuals:
         if v.start_word_idx > v.end_word_idx:
-            violations.append(f"Visual {v.visual_id}: start_word_idx ({v.start_word_idx}) > end_word_idx ({v.end_word_idx}).")
+            violations.append(
+                f"Visual {v.visual_id}: start_word_idx ({v.start_word_idx}) > end_word_idx ({v.end_word_idx})."
+            )
         if v.start_word_idx != prev_end_idx + 1:
             violations.append(
                 f"Visual {v.visual_id}: word span gap/overlap (expected start_word_idx={prev_end_idx + 1}, got {v.start_word_idx})."
@@ -172,20 +285,40 @@ def validate_director_plan(
         for wi in range(v.start_word_idx, v.end_word_idx + 1):
             covered.setdefault(wi, []).append(v.visual_id)
 
-        # 2. Timing gaps/overlaps
-        if prev_end_time is not None:
-            gap = round(v.start_time - prev_end_time, 3)
-            if gap > 0.25:
-                violations.append(f"Visual {v.visual_id}: timeline gap of {gap:.2f}s before start ({v.start_time:.2f}s).")
-            elif gap < -0.15:
-                violations.append(f"Visual {v.visual_id}: timeline overlap of {abs(gap):.2f}s at start ({v.start_time:.2f}s).")
-        prev_end_time = v.end_time
+        # Recompute authoritative start/end/duration directly from word timestamps
+        if 0 <= v.start_word_idx < n_words and 0 <= v.end_word_idx < n_words:
+            true_start = float(words[v.start_word_idx]["start"])
+            true_end = float(words[v.end_word_idx]["end"])
+            true_dur = round(max(0.0, true_end - true_start), 3)
+        else:
+            true_start = float(v.start_time)
+            true_end = float(v.end_time)
+            true_dur = round(max(0.0, true_end - true_start), 3)
 
-        # 3. Duration bounds (1-5s)
-        if v.duration < min_d:
-            violations.append(f"Visual {v.visual_id}: duration {v.duration:.2f}s below minimum {quotas.get('min_duration', 1.0):.1f}s.")
-        if v.duration > max_d:
-            violations.append(f"Visual {v.visual_id}: duration {v.duration:.2f}s exceeds maximum {quotas.get('max_duration', 5.0):.1f}s.")
+        if abs(float(v.duration) - true_dur) > fp_tol:
+            violations.append(
+                f"Visual {v.visual_id}: supplied duration {v.duration:.3f}s disagrees with "
+                f"word-timestamp duration {true_dur:.3f}s."
+            )
+
+        # 2. Timing gaps/overlaps (against authoritative word timestamps)
+        if prev_end_time is not None:
+            gap = round(true_start - prev_end_time, 3)
+            if gap > 0.25:
+                violations.append(f"Visual {v.visual_id}: timeline gap of {gap:.2f}s before start ({true_start:.2f}s).")
+            elif gap < -0.15:
+                violations.append(f"Visual {v.visual_id}: timeline overlap of {abs(gap):.2f}s at start ({true_start:.2f}s).")
+        prev_end_time = true_end
+
+        # 3. Duration bounds (strict 1-5s with float rounding tolerance only)
+        if true_dur < (min_d - fp_tol):
+            violations.append(
+                f"Visual {v.visual_id}: word-timestamp duration {true_dur:.3f}s below minimum {min_d:.1f}s."
+            )
+        if true_dur > (max_d + fp_tol):
+            violations.append(
+                f"Visual {v.visual_id}: word-timestamp duration {true_dur:.3f}s exceeds maximum {max_d:.1f}s."
+            )
 
         # 4. Modality allowed
         if v.modality not in allowed_mods:
@@ -212,7 +345,9 @@ def validate_director_plan(
         if not sid:
             violations.append(f"Visual {v.visual_id}: missing unique setup_id.")
         elif sid in seen_setups:
-            violations.append(f"Visual {v.visual_id}: duplicate setup_id '{sid}' already used by visual {seen_setups[sid]}.")
+            violations.append(
+                f"Visual {v.visual_id}: duplicate setup_id '{sid}' already used by visual {seen_setups[sid]}."
+            )
         else:
             seen_setups[sid] = v.visual_id
 
@@ -228,29 +363,133 @@ def validate_director_plan(
                 f"Final visual ends at word_idx {plan.visuals[-1].end_word_idx}, expected {n_words - 1}."
             )
 
-    # 8. Hook present in first 3 seconds
+    # 8. Hook present in first 3 seconds (using authoritative word timestamp)
     hook_ok = False
     if plan.hook_design and plan.hook_design.visual_id:
         hv = next((x for x in plan.visuals if x.visual_id == plan.hook_design.visual_id), None)
-        if hv is not None and hv.start_time <= 3.0:
-            hook_ok = True
+        if hv is not None:
+            h_start = (
+                float(words[hv.start_word_idx]["start"])
+                if 0 <= hv.start_word_idx < n_words
+                else float(hv.start_time)
+            )
+            if h_start <= 3.0 + fp_tol:
+                hook_ok = True
     if not hook_ok:
         violations.append("Opening hook missing or starts after 3.0s.")
 
-    # 9. Exact animation quota
+    # 9. Exact total animated quota AND exact per-modality quotas
     if enforce_exact_quota:
-        actual_anim = sum(1 for v in plan.visuals if v.modality in ANIMATED_MODALITIES)
+        actual_counts: Dict[str, int] = {}
+        for v in plan.visuals:
+            actual_counts[v.modality] = actual_counts.get(v.modality, 0) + 1
+
+        actual_anim = sum(cnt for m, cnt in actual_counts.items() if m in ANIMATED_MODALITIES)
         if actual_anim != plan.target_animated_count:
             violations.append(
                 f"Animation quota mismatch: expected {plan.target_animated_count} animated visuals "
                 f"(ratio={plan.animation_ratio:.2f} of {len(plan.visuals)}), got {actual_anim}."
             )
 
+        target_map = plan.target_modality_counts or resolve_exact_modality_quotas(
+            len(plan.visuals), plan.animation_ratio, quotas
+        )
+        all_keys = sorted(set(target_map.keys()) | set(actual_counts.keys()))
+        for mod in all_keys:
+            exp_c = int(target_map.get(mod, 0))
+            got_c = int(actual_counts.get(mod, 0))
+            if got_c != exp_c:
+                violations.append(
+                    f"Per-modality quota mismatch for '{mod}': expected {exp_c}, got {got_c}."
+                )
+
     return violations
+
+
+def _chunk_beats_by_words(
+    beats: List[Dict[str, Any]],
+    chunk_word_limit: int,
+) -> List[List[Dict[str, Any]]]:
+    """Groups beats into chunks not exceeding `chunk_word_limit` words each."""
+    if not beats:
+        return []
+    chunks: List[List[Dict[str, Any]]] = []
+    curr: List[Dict[str, Any]] = []
+    curr_words = 0
+    for b in beats:
+        b_words = max(1, int(b["end_word_idx"]) - int(b["start_word_idx"]) + 1)
+        if curr and (curr_words + b_words > chunk_word_limit):
+            chunks.append(curr)
+            curr = []
+            curr_words = 0
+        curr.append(b)
+        curr_words += b_words
+    if curr:
+        chunks.append(curr)
+    return chunks
+
+
+def _chunk_visuals_by_words(
+    visuals: List[DirectorVisual],
+    chunk_word_limit: int,
+) -> List[List[DirectorVisual]]:
+    """Groups DirectorVisuals into chunks not exceeding `chunk_word_limit` words each."""
+    if not visuals:
+        return []
+    chunks: List[List[DirectorVisual]] = []
+    curr: List[DirectorVisual] = []
+    curr_words = 0
+    for v in visuals:
+        v_words = max(1, int(v.end_word_idx) - int(v.start_word_idx) + 1)
+        if curr and (curr_words + v_words > chunk_word_limit):
+            chunks.append(curr)
+            curr = []
+            curr_words = 0
+        curr.append(v)
+        curr_words += v_words
+    if curr:
+        chunks.append(curr)
+    return chunks
 
 
 class VisualDirector:
     """3-pass documentary Visual Director producing validated `director_plan.json`."""
+
+    @classmethod
+    def load_validated_plan(
+        cls,
+        project_dir: Path,
+        narration: Optional[NarrationData],
+        script_text: str,
+        style_id: str,
+        animation_ratio: Optional[float] = None,
+    ) -> Tuple[Optional[DirectorPlan], List[str]]:
+        """
+        Loads `project_dir/director_plan.json` if present and validates it against
+        the current narration, style quotas, and (if explicitly provided) animation_ratio.
+        Returns `(plan, [])` if valid, `(None, reasons)` if absent or invalid.
+        """
+        plan_path = Path(project_dir) / "director_plan.json"
+        if not plan_path.is_file():
+            return None, ["director_plan.json not found"]
+        try:
+            raw = plan_path.read_text(encoding="utf-8")
+            plan = DirectorPlan.model_validate_json(raw)
+        except Exception as exc:
+            return None, [f"Failed to parse director_plan.json: {exc}"]
+
+        quotas = load_director_quotas(style_id or plan.style_id)
+        if animation_ratio is not None and abs(float(animation_ratio) - float(plan.animation_ratio)) > 1e-6:
+            return None, [
+                f"Existing director_plan.json has animation_ratio={plan.animation_ratio:.2f}, "
+                f"requested={float(animation_ratio):.2f}."
+            ]
+
+        words = _words_from_narration(narration, script_text)
+        violations = validate_director_plan(plan, words, quotas, enforce_exact_quota=True)
+        if violations:
+            return None, violations
+        return plan, []
 
     @classmethod
     def create_plan(
@@ -293,7 +532,10 @@ class VisualDirector:
             chunk_end = min(total_words, cursor + chunk_word_limit)
             chunk_words = words[cursor:chunk_end]
             if progress_callback:
-                progress_callback(10.0 + (cursor / total_words) * 30.0, f"[DIRECTOR] Pass 1: Segmenting idea beats (chunk {chunk_idx})...")
+                progress_callback(
+                    10.0 + (cursor / total_words) * 25.0,
+                    f"[DIRECTOR] Pass 1: Segmenting idea beats (chunk {chunk_idx})...",
+                )
             beats = cls._pass1_segment_chunk(
                 system_prompt=system_prompt,
                 chunk_words=chunk_words,
@@ -308,31 +550,66 @@ class VisualDirector:
                 continuity = beats[-1]["continuity_state"]
             cursor = chunk_end
 
-        # ---- PASS 2: Modality + Presentation Assignment under exact style quotas ----
-        if progress_callback:
-            progress_callback(45.0, f"[DIRECTOR] Pass 2: Assigning modalities & presentation for {len(raw_beats)} beats...")
-        visuals, hook_design = cls._pass2_assign_presentation(
-            system_prompt=system_prompt,
-            beats=raw_beats,
-            words=words,
-            bible_json=bible_json,
-            style_id=style_id,
-            quotas=quotas,
-            ratio=ratio,
-            language=language,
-            engine=engine,
-        )
+        # ---- PASS 2: Modality + Presentation Assignment (chunked with continuity + exact quotas) ----
+        beat_chunks = _chunk_beats_by_words(raw_beats, chunk_word_limit)
+        total_targets = resolve_exact_modality_quotas(len(raw_beats), ratio, quotas)
+        chunk_targets = _allocate_chunk_targets([len(ch) for ch in beat_chunks], total_targets)
 
-        plan = cls._build_plan_object(visuals, hook_design, words, style_id, ratio, language)
+        all_visuals: List[DirectorVisual] = []
+        hook_design: Optional[HookDesign] = None
+        continuity = {"who": [], "where": "", "when": ""}
+        prev_combo: Optional[Tuple[str, str]] = None
+        used_setup_ids: List[str] = []
+        visual_offset = 0
 
-        # ---- PASS 3: Deterministic validation + up to 3 LLM repair rounds (fail loud) ----
+        for ci, (b_chunk, c_targets) in enumerate(zip(beat_chunks, chunk_targets), start=1):
+            if progress_callback:
+                progress_callback(
+                    40.0 + (ci / max(1, len(beat_chunks))) * 25.0,
+                    f"[DIRECTOR] Pass 2: Assigning modalities & presentation (chunk {ci}/{len(beat_chunks)})...",
+                )
+            vis_chunk, hk_chunk = cls._pass2_assign_chunk(
+                system_prompt=system_prompt,
+                beats=b_chunk,
+                visual_offset=visual_offset,
+                words=words,
+                bible_json=bible_json,
+                style_id=style_id,
+                quotas=quotas,
+                chunk_targets=c_targets,
+                continuity=continuity,
+                prev_combo=prev_combo,
+                used_setup_ids=used_setup_ids[-20:],
+                include_hook=(ci == 1),
+                language=language,
+                engine=engine,
+            )
+            all_visuals.extend(vis_chunk)
+            if ci == 1:
+                hook_design = hk_chunk
+            if vis_chunk:
+                last_v = vis_chunk[-1]
+                continuity = last_v.continuity_state.model_dump()
+                prev_combo = (last_v.modality, last_v.framing)
+                used_setup_ids.extend([v.setup_id for v in vis_chunk if v.setup_id])
+            visual_offset += len(b_chunk)
+
+        if hook_design is None:
+            hook_design = HookDesign(visual_id="001", strategy="opening_reveal", rationale="")
+
+        plan = cls._build_plan_object(all_visuals, hook_design, words, style_id, ratio, language, quotas)
+
+        # ---- PASS 3: Whole-plan deterministic validation + chunked LLM repair rounds ----
         violations = validate_director_plan(plan, words, quotas, enforce_exact_quota=True)
         repair_round = 0
         while violations and repair_round < max_repair_rounds:
             repair_round += 1
             if progress_callback:
-                progress_callback(70.0 + repair_round * 8.0, f"[DIRECTOR] Pass 3: Repair round {repair_round}/{max_repair_rounds} ({len(violations)} violation(s))...")
-            plan = cls._pass3_repair(
+                progress_callback(
+                    70.0 + repair_round * 8.0,
+                    f"[DIRECTOR] Pass 3: Repair round {repair_round}/{max_repair_rounds} ({len(violations)} violation(s))...",
+                )
+            plan = cls._pass3_repair_chunked(
                 system_prompt=system_prompt,
                 plan=plan,
                 violations=violations,
@@ -341,6 +618,7 @@ class VisualDirector:
                 ratio=ratio,
                 style_id=style_id,
                 language=language,
+                chunk_word_limit=chunk_word_limit,
                 engine=engine,
             )
             violations = validate_director_plan(plan, words, quotas, enforce_exact_quota=True)
@@ -349,10 +627,16 @@ class VisualDirector:
         plan.validation_errors = violations
         plan.validation_passed = len(violations) == 0
 
+        # Fix 8: Write ONLY validated plans to director_plan.json; failed plans go to director_plan.failed.json
         if project_dir is not None:
-            out_path = Path(project_dir) / "director_plan.json"
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_text(plan.model_dump_json(indent=2), encoding="utf-8")
+            pdir = Path(project_dir)
+            pdir.mkdir(parents=True, exist_ok=True)
+            if violations:
+                failed_path = pdir / "director_plan.failed.json"
+                failed_path.write_text(plan.model_dump_json(indent=2), encoding="utf-8")
+            else:
+                out_path = pdir / "director_plan.json"
+                out_path.write_text(plan.model_dump_json(indent=2), encoding="utf-8")
 
         if violations:
             bullet_list = "\n".join(f"  - {err}" for err in violations[:30])
@@ -401,22 +685,27 @@ class VisualDirector:
         raise ValueError("Pass 1 did not return a 'beats' array.")
 
     @classmethod
-    def _pass2_assign_presentation(
+    def _pass2_assign_chunk(
         cls,
         system_prompt: str,
         beats: List[Dict[str, Any]],
+        visual_offset: int,
         words: List[Dict[str, Any]],
         bible_json: str,
         style_id: str,
         quotas: Dict[str, Any],
-        ratio: float,
+        chunk_targets: Dict[str, int],
+        continuity: Dict[str, Any],
+        prev_combo: Optional[Tuple[str, str]],
+        used_setup_ids: List[str],
+        include_hook: bool,
         language: str,
         engine: BaseInferenceEngine,
     ) -> Tuple[List[DirectorVisual], HookDesign]:
         total_v = len(beats)
-        target_anim = int(round(total_v * ratio))
-        target_still = total_v - target_anim
         allowed = quotas.get("allowed_modalities", list(ALL_DIRECTOR_MODALITIES))
+        target_anim = sum(cnt for m, cnt in chunk_targets.items() if m in ANIMATED_MODALITIES)
+        target_still = int(chunk_targets.get("cinematic_scene", 0))
         static_motion = quotas.get("still_camera_motion", "static")
         ovl_pct = float(quotas.get("overlay_percentage", 0.12))
 
@@ -428,7 +717,7 @@ class VisualDirector:
             en_t = words[e_idx]["end"] if 0 <= e_idx < len(words) else st_t
             txt = " ".join(w["word"] for w in words[s_idx : e_idx + 1])
             beats_summary.append({
-                "visual_id": f"{i + 1:03d}",
+                "visual_id": f"{visual_offset + i + 1:03d}",
                 "start_word_idx": s_idx,
                 "end_word_idx": e_idx,
                 "start_time": st_t,
@@ -439,17 +728,28 @@ class VisualDirector:
                 "continuity_state": b.get("continuity_state", {}),
             })
 
+        hook_rule = (
+            "Opening hook rule: designate a hook covering start_time <= 3.0s."
+            if include_hook
+            else "Continuation chunk: keep hook_design.visual_id='001' and set is_hook=false on all visuals."
+        )
+        prev_combo_str = (
+            f"Previous chunk ended with (modality='{prev_combo[0]}', framing='{prev_combo[1]}') — first visual in this chunk MUST differ."
+            if prev_combo
+            else "First chunk of the film."
+        )
         user_prompt = (
             "PASS 2 — MODALITY & PRESENTATION ASSIGNMENT.\n"
             f"Style: {style_id} | Language: {language} | Pacing: {quotas.get('pacing', 'balanced')}\n"
             f"ALLOWED_MODALITIES: {json.dumps(allowed)}\n"
-            f"EXACT QUOTA: total_visuals={total_v}, EXACT animated_count={target_anim} "
-            f"(any of {[m for m in allowed if m in ANIMATED_MODALITIES]}), EXACT cinematic_scene count={target_still}.\n"
+            f"EXACT animated_count={target_anim} | EXACT cinematic_scene count={target_still} | total_visuals={total_v}\n"
+            f"EXACT PER-MODALITY COUNTS: {json.dumps(chunk_targets)}\n"
             f"Overlay target: ~{int(round(total_v * ovl_pct))} visuals.\n"
             f"Still-image camera_motion rule: '{static_motion}' (for cinematic_scene).\n"
-            f"Rhythm rule: NEVER give two adjacent visuals the same (modality, framing).\n"
-            f"Uniqueness rule: EVERY visual must have a globally unique setup_id.\n"
-            f"Opening hook rule: designate a hook covering start_time <= 3.0s.\n\n"
+            f"Rhythm rule: NEVER give two adjacent visuals the same (modality, framing). {prev_combo_str}\n"
+            f"Uniqueness rule: EVERY visual must have a globally unique setup_id. Already used (do not reuse): {json.dumps(used_setup_ids)}\n"
+            f"Prior continuity state: {json.dumps(continuity, ensure_ascii=False)}\n"
+            f"{hook_rule}\n\n"
             f"FULL STAGE 1 BIBLES:\n{bible_json}\n\n"
             f"BEATS:\n{json.dumps(beats_summary, ensure_ascii=False)}\n\n"
             "Return JSON: {\"hook_design\": {\"visual_id\": \"001\", \"strategy\": str, \"rationale\": str}, "
@@ -457,7 +757,7 @@ class VisualDirector:
             "modality, modality_rationale, framing, camera_motion, transition_in, transition_out, "
             "overlay_intent, content_brief, continuity_state, setup_id, is_hook}]}"
         )
-        raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.25, max_tokens=20000)
+        raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.25, max_tokens=16000)
         parsed = _extract_json_payload(raw)
         if not isinstance(parsed, dict) or not isinstance(parsed.get("visuals"), list):
             raise ValueError("Pass 2 did not return a 'visuals' array.")
@@ -468,11 +768,11 @@ class VisualDirector:
             strategy=str(hk_raw.get("strategy") or ""),
             rationale=str(hk_raw.get("rationale") or ""),
         )
-        visuals = cls._hydrate_visuals(parsed["visuals"], words, hook_design.visual_id)
+        visuals = cls._hydrate_visuals(parsed["visuals"], words, hook_design.visual_id if include_hook else "")
         return visuals, hook_design
 
     @classmethod
-    def _pass3_repair(
+    def _pass3_repair_chunked(
         cls,
         system_prompt: str,
         plan: DirectorPlan,
@@ -482,53 +782,108 @@ class VisualDirector:
         ratio: float,
         style_id: str,
         language: str,
+        chunk_word_limit: int,
         engine: BaseInferenceEngine,
     ) -> DirectorPlan:
-        allowed = quotas.get("allowed_modalities", [])
+        """
+        Chunked Pass 3 repair: splits the plan across `chunk_word_limit` chunks, carries
+        continuity across chunks, gives exact per-modality chunk targets and violations,
+        and reassembles the full plan for whole-plan validation.
+        """
+        vis_chunks = _chunk_visuals_by_words(plan.visuals, chunk_word_limit)
+        total_targets = plan.target_modality_counts or resolve_exact_modality_quotas(
+            len(plan.visuals), ratio, quotas
+        )
+        chunk_targets = _allocate_chunk_targets([len(ch) for ch in vis_chunks], total_targets)
+        allowed = quotas.get("allowed_modalities", list(ALL_DIRECTOR_MODALITIES))
         anim_mods = [m for m in allowed if m in ANIMATED_MODALITIES]
-        actual_anim = sum(1 for v in plan.visuals if v.modality in ANIMATED_MODALITIES)
-        actual_still = sum(1 for v in plan.visuals if v.modality == "cinematic_scene")
-        user_prompt = (
-            "PASS 3 — REPAIR DIRECTOR PLAN.\n"
-            "Fix EVERY validation violation listed below while preserving narrative quality.\n"
-            f"Style: {style_id} | ALLOWED_MODALITIES: {json.dumps(allowed)} | "
-            f"Still camera_motion: '{quotas.get('still_camera_motion', 'static')}'.\n"
-            f"Animated modalities are STRICTLY: {json.dumps(anim_mods)}. Still modality is STRICTLY: ['cinematic_scene'].\n"
-            f"Current counts: {actual_anim} animated, {actual_still} cinematic_scene (total {len(plan.visuals)}).\n"
-            f"REQUIRED EXACT counts: {plan.target_animated_count} animated, {plan.target_still_count} cinematic_scene (ratio={ratio:.2f}).\n"
-            f"Total words: {len(words)} (indices 0..{len(words) - 1}).\n\n"
-            "VIOLATIONS TO FIX:\n" + "\n".join(f"- {v}" for v in violations) + "\n\n"
-            f"CURRENT PLAN:\n{plan.model_dump_json()}\n\n"
-            "Return the complete repaired JSON object with 'hook_design' and 'visuals'."
-        )
-        raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.15, max_tokens=20000)
-        parsed = _extract_json_payload(raw)
-        if not isinstance(parsed, dict) or not isinstance(parsed.get("visuals"), list):
-            raise ValueError("Pass 3 repair did not return a 'visuals' array.")
-        hk_raw = parsed.get("hook_design") or {}
-        hook_design = HookDesign(
-            visual_id=str(hk_raw.get("visual_id") or (plan.hook_design.visual_id if plan.hook_design else "001")).zfill(3),
-            strategy=str(hk_raw.get("strategy") or ""),
-            rationale=str(hk_raw.get("rationale") or ""),
-        )
-        repaired_visuals = cls._hydrate_visuals(parsed["visuals"], words, hook_design.visual_id)
-        return cls._build_plan_object(repaired_visuals, hook_design, words, style_id, ratio, language)
+
+        repaired_all: List[DirectorVisual] = []
+        hook_design = plan.hook_design or HookDesign(visual_id="001")
+        continuity = {"who": [], "where": "", "when": ""}
+
+        for ci, (v_chunk, c_targets) in enumerate(zip(vis_chunks, chunk_targets), start=1):
+            chunk_vids = {v.visual_id for v in v_chunk}
+            local_counts: Dict[str, int] = {}
+            for v in v_chunk:
+                local_counts[v.modality] = local_counts.get(v.modality, 0) + 1
+            chunk_violations = [
+                viol for viol in violations
+                if any(f"Visual {vid}:" in viol for vid in chunk_vids)
+                or "quota mismatch" in viol.lower()
+                or "opening hook" in viol.lower() and ci == 1
+                or "uncovered" in viol.lower()
+                or "duplicate-assigned" in viol.lower()
+                or "final visual" in viol.lower() and ci == len(vis_chunks)
+            ]
+            # Only skip LLM call if this chunk has zero relevant violations AND matches its target counts
+            counts_ok = all(local_counts.get(m, 0) == c_targets.get(m, 0) for m in set(c_targets) | set(local_counts))
+            if not chunk_violations and counts_ok and len(vis_chunks) > 1:
+                repaired_all.extend(v_chunk)
+                continuity = v_chunk[-1].continuity_state.model_dump()
+                continue
+
+            deltas = {
+                m: f"{local_counts.get(m, 0)} -> {c_targets.get(m, 0)}"
+                for m in sorted(set(c_targets) | set(local_counts))
+                if local_counts.get(m, 0) != c_targets.get(m, 0)
+            }
+            c_anim = sum(cnt for m, cnt in c_targets.items() if m in ANIMATED_MODALITIES)
+            c_still = int(c_targets.get("cinematic_scene", 0))
+            chunk_payload = [v.model_dump() for v in v_chunk]
+
+            user_prompt = (
+                f"PASS 3 — REPAIR DIRECTOR PLAN (chunk {ci}/{len(vis_chunks)}).\n"
+                "Fix EVERY validation violation listed below while preserving narrative quality.\n"
+                f"Style: {style_id} | ALLOWED_MODALITIES: {json.dumps(allowed)} | "
+                f"Still camera_motion: '{quotas.get('still_camera_motion', 'static')}'.\n"
+                f"Animated modalities are STRICTLY: {json.dumps(anim_mods)}. Still modality is STRICTLY: ['cinematic_scene'].\n"
+                f"REQUIRED EXACT chunk counts: {c_anim} animated, {c_still} cinematic_scene (total {len(v_chunk)}).\n"
+                f"EXACT PER-MODALITY COUNTS: {json.dumps(c_targets)}\n"
+                f"PER-MODALITY DELTAS TO FIX: {json.dumps(deltas)}\n"
+                f"Prior continuity state: {json.dumps(continuity, ensure_ascii=False)}\n"
+                f"Word range for this chunk: {v_chunk[0].start_word_idx}..{v_chunk[-1].end_word_idx} "
+                f"(whole plan 0..{len(words) - 1}).\n\n"
+                "VIOLATIONS TO FIX:\n" + "\n".join(f"- {v}" for v in chunk_violations) + "\n\n"
+                f"CURRENT CHUNK VISUALS:\n{json.dumps(chunk_payload, ensure_ascii=False)}\n\n"
+                "Return the complete repaired JSON object with 'hook_design' and 'visuals'."
+            )
+            raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.15, max_tokens=16000)
+            parsed = _extract_json_payload(raw)
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("visuals"), list):
+                raise ValueError(f"Pass 3 repair chunk {ci} did not return a 'visuals' array.")
+            if ci == 1 and isinstance(parsed.get("hook_design"), dict):
+                hk_raw = parsed["hook_design"]
+                hook_design = HookDesign(
+                    visual_id=str(hk_raw.get("visual_id") or hook_design.visual_id).zfill(3),
+                    strategy=str(hk_raw.get("strategy") or ""),
+                    rationale=str(hk_raw.get("rationale") or ""),
+                )
+            repaired_chunk = cls._hydrate_visuals(parsed["visuals"], words, hook_design.visual_id if ci == 1 else "")
+            repaired_all.extend(repaired_chunk)
+            if repaired_chunk:
+                continuity = repaired_chunk[-1].continuity_state.model_dump()
+
+        return cls._build_plan_object(repaired_all, hook_design, words, style_id, ratio, language, quotas)
 
     @staticmethod
     def _hydrate_visuals(raw_list: List[Dict[str, Any]], words: List[Dict[str, Any]], hook_vid: str) -> List[DirectorVisual]:
         out: List[DirectorVisual] = []
+        n_words = len(words)
         for idx, item in enumerate(raw_list):
             vid = str(item.get("visual_id") or f"{idx + 1:03d}").zfill(3)
             s_idx = int(item.get("start_word_idx", 0))
             e_idx = int(item.get("end_word_idx", s_idx))
-            st_t = float(item["start_time"]) if item.get("start_time") is not None else (
-                words[s_idx]["start"] if 0 <= s_idx < len(words) else 0.0
-            )
-            en_t = float(item["end_time"]) if item.get("end_time") is not None else (
-                words[e_idx]["end"] if 0 <= e_idx < len(words) else st_t
-            )
-            dur = round(float(item["duration"]) if item.get("duration") is not None else max(0.0, en_t - st_t), 3)
-            narr_txt = " ".join(w["word"] for w in words[max(0, s_idx) : min(len(words), e_idx + 1)])
+            # Always derive authoritative timestamps & duration from word timestamps when in bounds
+            if 0 <= s_idx < n_words and 0 <= e_idx < n_words and s_idx <= e_idx:
+                st_t = float(words[s_idx]["start"])
+                en_t = float(words[e_idx]["end"])
+                dur = round(max(0.001, en_t - st_t), 3)
+            else:
+                st_t = float(item.get("start_time") or 0.0)
+                en_t = float(item.get("end_time") or st_t)
+                dur = round(max(0.001, float(item.get("duration") or (en_t - st_t))), 3)
+            narr_txt = " ".join(w["word"] for w in words[max(0, s_idx) : min(n_words, e_idx + 1)])
             cs_raw = item.get("continuity_state") if isinstance(item.get("continuity_state"), dict) else {}
             out.append(DirectorVisual(
                 visual_id=vid,
@@ -552,7 +907,7 @@ class VisualDirector:
                     when=str(cs_raw.get("when") or ""),
                 ),
                 setup_id=str(item.get("setup_id") or "").strip(),
-                is_hook=(vid == hook_vid or bool(item.get("is_hook", False))),
+                is_hook=(bool(hook_vid) and vid == hook_vid) or bool(item.get("is_hook", False)),
             ))
         return out
 
@@ -564,12 +919,15 @@ class VisualDirector:
         style_id: str,
         ratio: float,
         language: str,
+        quotas: Optional[Dict[str, Any]] = None,
     ) -> DirectorPlan:
         counts: Dict[str, int] = {}
         for v in visuals:
             counts[v.modality] = counts.get(v.modality, 0) + 1
         total_v = len(visuals)
-        target_anim = int(round(total_v * ratio))
+        q = quotas if quotas is not None else load_director_quotas(style_id)
+        target_map = resolve_exact_modality_quotas(total_v, ratio, q)
+        target_anim = sum(cnt for m, cnt in target_map.items() if m in ANIMATED_MODALITIES)
         return DirectorPlan(
             style_id=style_id,
             animation_ratio=ratio,
@@ -578,6 +936,7 @@ class VisualDirector:
             total_words=len(words),
             total_duration=round(visuals[-1].end_time - visuals[0].start_time, 3) if visuals else 0.0,
             modality_counts=counts,
+            target_modality_counts=target_map,
             target_animated_count=target_anim,
             target_still_count=total_v - target_anim,
             hook_design=hook_design,

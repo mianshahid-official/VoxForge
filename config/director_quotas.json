@@ -8,6 +8,13 @@
       "data_counter",
       "infographic_chart"
     ],
+    "modality_weights": {
+      "tactical_map": 0.30,
+      "stickadox_scene": 0.25,
+      "historical_document": 0.20,
+      "data_counter": 0.15,
+      "infographic_chart": 0.10
+    },
     "default_animation_ratio": 0.3,
     "overlay_percentage": 0.12,
     "min_duration": 1.0,
@@ -23,6 +30,12 @@
       "data_counter",
       "infographic_chart"
     ],
+    "modality_weights": {
+      "tactical_map": 0.40,
+      "historical_document": 0.30,
+      "data_counter": 0.15,
+      "infographic_chart": 0.15
+    },
     "default_animation_ratio": 0.4,
     "overlay_percentage": 0.12,
     "min_duration": 1.0,
@@ -39,6 +52,13 @@
       "infographic_chart",
       "historical_document"
     ],
+    "modality_weights": {
+      "stickadox_scene": 0.45,
+      "tactical_map": 0.20,
+      "data_counter": 0.15,
+      "infographic_chart": 0.10,
+      "historical_document": 0.10
+    },
     "default_animation_ratio": 0.6,
     "overlay_percentage": 0.15,
     "min_duration": 1.0,

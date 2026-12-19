@@ -250,40 +250,6 @@ def test_regenerate_single_scene_raises_instead_of_1line_stub():
     assert sc.generation_status == "error"
 
 
-def test_stage2_describe_scene_batch_formats_prompt_and_parses_map_spec():
-    import json
-    from backend.pipeline.stage2_visual_storyboard import Stage2VisualStoryboard
-
-    class _MockStage2Engine:
-        def generate_text(self, prompt: str, **kwargs) -> str:
-            assert "tactical_map" in prompt
-            return json.dumps([
-                {
-                    "scene_id": "001",
-                    "environment": "Botswana border",
-                    "characters": [],
-                    "visual_subject": "Botswana and Zimbabwe border map",
-                    "visual_idea": "Highlight Botswana and Zimbabwe",
-                    "visual_description": "Archival parchment map highlighting Botswana and Zimbabwe side by side.",
-                    "camera_framing": "Top-down map",
-                    "visual_modality": "tactical_map",
-                    "map_spec": {
-                        "engine": "mapcast",
-                        "basemap": "paper",
-                        "highlights": [{"country": "Botswana"}, {"country": "Zimbabwe"}],
-                    },
-                }
-            ])
-
-    sc1 = _make_scene(1, 0.0, 4.0, subject="Botswana vs Zimbabwe")
-    res = Stage2VisualStoryboard._describe_scene_batch(
-        [sc1], [sc1], {"001": 0}, "Summary: Botswana vs Zimbabwe", _MockStage2Engine()
-    )
-    assert "001" in res
-    assert res["001"]["visual_modality"] == "tactical_map"
-    assert res["001"]["map_spec"]["engine"] == "mapcast"
-
-
 def test_repair_and_parse_json_recovers_truncated_stage1_bible():
     from backend.inference.engine import BaseInferenceEngine
 

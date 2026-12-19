@@ -158,26 +158,32 @@ class MockInferenceEngine(BaseInferenceEngine):
         if "PASS 2 — MODALITY & PRESENTATION ASSIGNMENT." in prompt:
             import re
             m_beats = re.search(r"BEATS:\n(\[.*\])\n\nReturn JSON:", prompt, re.S)
-            m_anim = re.search(r"EXACT animated_count=(\d+)", prompt)
-            m_allowed = re.search(r"ALLOWED_MODALITIES:\s*(\[.*?\])", prompt)
+            m_exact = re.search(r"EXACT PER-MODALITY COUNTS:\s*(\{.*?\})", prompt)
             m_static = re.search(r"camera_motion rule:\s*'([^']+)'", prompt)
             beats = json.loads(m_beats.group(1)) if m_beats else []
-            target_anim = int(m_anim.group(1)) if m_anim else 0
-            allowed = json.loads(m_allowed.group(1)) if m_allowed else ["cinematic_scene", "tactical_map"]
+            exact_counts = json.loads(m_exact.group(1)) if m_exact else {"cinematic_scene": len(beats)}
             static_motion = m_static.group(1) if m_static else "static"
-            anim_choices = [m for m in allowed if m != "cinematic_scene"] or ["tactical_map"]
+            # Build exact interleaved modality queue honoring every per-modality count
+            anim_pool = []
+            for mod, cnt in exact_counts.items():
+                if mod != "cinematic_scene":
+                    anim_pool.extend([mod] * int(cnt))
+            still_count = int(exact_counts.get("cinematic_scene", max(0, len(beats) - len(anim_pool))))
+            still_pool = ["cinematic_scene"] * still_count
+            ordered_mods = []
+            while anim_pool or still_pool:
+                if still_pool:
+                    ordered_mods.append(still_pool.pop(0))
+                if anim_pool:
+                    ordered_mods.append(anim_pool.pop(0))
+            while len(ordered_mods) < len(beats):
+                ordered_mods.append("cinematic_scene")
             framings = ["wide", "medium", "close_up", "aerial", "detail"]
             visuals = []
-            anim_used = 0
             for idx, b in enumerate(beats):
-                use_anim = anim_used < target_anim and (idx % 2 == 0 or (len(beats) - idx) <= (target_anim - anim_used))
-                if use_anim:
-                    mod = anim_choices[anim_used % len(anim_choices)]
-                    cam = "static"
-                    anim_used += 1
-                else:
-                    mod = "cinematic_scene"
-                    cam = static_motion
+                mod = ordered_mods[idx]
+                cam = static_motion if mod == "cinematic_scene" else "static"
+                vid_num = int(b["visual_id"]) if str(b["visual_id"]).isdigit() else (idx + 1)
                 visuals.append({
                     "visual_id": b["visual_id"],
                     "start_word_idx": b["start_word_idx"],
@@ -187,20 +193,34 @@ class MockInferenceEngine(BaseInferenceEngine):
                     "duration": b["duration"],
                     "modality": mod,
                     "modality_rationale": f"Best conveys beat {b['visual_id']}.",
-                    "framing": framings[idx % len(framings)],
+                    "framing": framings[vid_num % len(framings)],
                     "camera_motion": cam,
                     "transition_in": "cut",
                     "transition_out": "cut",
                     "overlay_intent": "none",
                     "content_brief": b.get("content_brief", ""),
                     "continuity_state": b.get("continuity_state", {"who": [], "where": "", "when": ""}),
-                    "setup_id": f"mock_setup_{idx + 1:03d}",
-                    "is_hook": idx == 0,
+                    "setup_id": f"mock_setup_{b['visual_id']}",
+                    "is_hook": (str(b["visual_id"]) == "001"),
                 })
             return json.dumps({
                 "hook_design": {"visual_id": visuals[0]["visual_id"] if visuals else "001", "strategy": "opening_reveal", "rationale": "Establishes premise within 3s."},
                 "visuals": visuals,
             })
+        if "SCENES TO GENERATE IN THIS BATCH:" in prompt:
+            import re
+            m_scenes = re.search(r"SCENES TO GENERATE IN THIS BATCH:\n(\[.*?\])\n\nINSTRUCTIONS:", prompt, re.S)
+            batch_items = json.loads(m_scenes.group(1)) if m_scenes else []
+            out_scenes = []
+            for item in batch_items:
+                sid = str(item.get("scene_id", "001")).zfill(3)
+                subj = str(item.get("visual_idea") or item.get("visual_description") or item.get("narration") or "historical scene").strip()
+                out_scenes.append({
+                    "scene_id": sid,
+                    "prompt": f"A detailed cinematic documentary photograph depicting {subj}. Authentic period lighting, grounded textures, natural atmospheric depth, sharp focal subject, historically accurate environment and props, shot on 35mm film with balanced composition.",
+                    "negative_prompt": "modern clothing, text overlay, watermark, blurry, distorted anatomy",
+                })
+            return json.dumps({"scenes": out_scenes})
         if "STAGE 1: STORY ANALYSIS" in prompt:
             return json.dumps({
                 "story_summary": "A historical chronicle of ancient civilization.",

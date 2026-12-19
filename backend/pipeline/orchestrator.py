@@ -69,9 +69,17 @@ class PipelineOrchestrator:
         user_visual_ideas: Optional[str] = None,
         style_preset: Optional[VisualStylePreset] = None,
         config: Optional[ProjectConfig] = None,
-        engine: Optional[BaseInferenceEngine] = None
+        engine: Optional[BaseInferenceEngine] = None,
+        project_dir: Optional[Any] = None,
+        animation_ratio: Optional[float] = None,
+        language: str = "en",
     ) -> List[VisualScene]:
         """Stage 2: Plan visual storyboard without generating image prompts."""
+        eff_ratio = animation_ratio
+        if eff_ratio is None and config is not None:
+            cfg_ratio = getattr(config, "animation_ratio", None)
+            eff_ratio = None if cfg_ratio is None else float(cfg_ratio)
+        eff_lang = language or (str(getattr(config, "language", "en") or "en") if config else "en")
         return Stage2VisualStoryboard.execute(
             story_intelligence=story_intelligence,
             narration=narration,
@@ -80,8 +88,9 @@ class PipelineOrchestrator:
             style_preset=style_preset,
             config=config,
             engine=engine,
-            animation_ratio=float(getattr(config, "animation_ratio", 0.0) or 0.0) if config else 0.0,
-            language=str(getattr(config, "language", "en") or "en") if config else "en",
+            animation_ratio=eff_ratio,
+            language=eff_lang,
+            project_dir=project_dir,
         )
 
     @classmethod
@@ -224,13 +233,17 @@ class PipelineOrchestrator:
                 message="Stage 2/4: Structuring narration-aligned visual storyboard..."
             )
 
+            req_ratio = getattr(request, "animation_ratio", None)
             storyboard_scenes = cls.run_stage2(
                 story_intelligence=story_intel,
                 narration=request.narration,
                 story_text=request.story_text,
                 user_visual_ideas=getattr(request, "user_visual_ideas", None),
                 style_preset=style_preset,
-                engine=engine
+                engine=engine,
+                project_dir=p_dir,
+                animation_ratio=(None if req_ratio is None else float(req_ratio)),
+                language=str(getattr(request, "language", "en") or "en"),
             )
 
             store.set_scenes(job_id, storyboard_scenes)

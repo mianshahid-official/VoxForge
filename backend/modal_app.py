@@ -185,7 +185,7 @@ def prepare_project_cloud(
     audio_filename: str,
     style_id: str = "century_old_photograph",
     subject_id: str = "history",
-    animation_ratio: float = 0.5,
+    animation_ratio: Optional[float] = None,
     language: str = "en",
     narrator_preset: str = "none",
     map_style: str = "imperial_atlas",
@@ -240,7 +240,7 @@ def prepare_project_cloud(
     cfg = ProjectConfig(
         subject_id=subject_id,
         visual_style_id=style_id,
-        animation_ratio=float(animation_ratio),
+        animation_ratio=(None if animation_ratio is None else float(animation_ratio)),
         language=language,
         narrator_preset=narrator_preset,
         map_style=map_style,
@@ -264,7 +264,7 @@ def prepare_project_cloud(
         style_preset=style_preset,
         config=cfg,
         engine=llm_engine,
-        animation_ratio=float(animation_ratio),
+        animation_ratio=(None if animation_ratio is None else float(animation_ratio)),
         language=language,
         project_dir=proj_dir,
     )

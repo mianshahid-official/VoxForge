@@ -137,7 +137,11 @@ class CloudJobWorker(QThread):
                 max_duration=self.request.max_duration,
                 batch_size=self.request.batch_size,
                 model_name=model_name,
-                animation_ratio=float(getattr(self.request, "animation_ratio", 0.0) or 0.0),
+                animation_ratio=(
+                    None
+                    if getattr(self.request, "animation_ratio", None) is None
+                    else float(self.request.animation_ratio)
+                ),
                 language=str(getattr(self.request, "language", "en") or "en"),
             )
 
@@ -209,7 +213,11 @@ class CloudJobWorker(QThread):
                     style_preset=style_preset,
                     config=config,
                     engine=large_engine,
-                    animation_ratio=float(getattr(config, "animation_ratio", 0.0) or 0.0),
+                    animation_ratio=(
+                        None
+                        if getattr(config, "animation_ratio", None) is None
+                        else float(config.animation_ratio)
+                    ),
                     language=str(getattr(config, "language", "en") or "en"),
                     project_dir=self.project_dir,
                 )
