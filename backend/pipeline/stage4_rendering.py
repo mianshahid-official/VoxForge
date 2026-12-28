@@ -42,11 +42,21 @@ class Stage4RenderingManager:
         valid_extensions = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
         files = [f for f in img_p.iterdir() if f.is_file() and f.suffix.lower() in valid_extensions]
 
+        # Filter target scenes to image-requiring scenes when animated scenes exist so
+        # sequential images (001.jpg..029.jpg) never overwrite pre-rendered map/motion clips.
+        has_animated = any(
+            getattr(s, "is_map_scene", False)
+            or getattr(s, "is_motion_scene", False)
+            or getattr(s, "is_stickadox_scene", False)
+            for s in scenes
+        )
+        still_targets = [s for s in scenes if getattr(s, "needs_image_prompt", True)] if has_animated else list(scenes)
+
         # Map scene_id and integer index to scene objects
         scenes_by_id: Dict[str, VisualScene] = {}
         scenes_by_num: Dict[int, VisualScene] = {}
 
-        for s in scenes:
+        for s in still_targets:
             scenes_by_id[s.scene_id.lower()] = s
             try:
                 num = int(s.scene_id)
@@ -78,11 +88,23 @@ class Stage4RenderingManager:
                 assigned_files.add(f.name)
                 continue
 
-        missing_ids = [s.scene_id for s in scenes if s.scene_id not in assigned_scenes and not s.image_path]
+        # When image count matches still_targets count exactly and some stills are still unassigned,
+        # bind sorted files sequentially to still_targets (standard manual zip flow).
+        if has_animated and len(files) == len(still_targets):
+            still_missing_check = [s for s in still_targets if s.scene_id not in assigned_scenes and not s.image_path]
+            if still_missing_check:
+                assigned_scenes.clear()
+                assigned_files.clear()
+                for sc, f in zip(still_targets, sorted(files)):
+                    sc.image_path = str(f.resolve())
+                    assigned_scenes.add(sc.scene_id)
+                    assigned_files.add(f.name)
+
+        missing_ids = [s.scene_id for s in still_targets if s.scene_id not in assigned_scenes and not s.image_path]
         unassigned = [f.name for f in files if f.name not in assigned_files]
 
         return {
-            "assigned": len(scenes) - len(missing_ids),
+            "assigned": len(still_targets) - len(missing_ids),
             "missing": len(missing_ids),
             "missing_scene_ids": missing_ids,
             "unassigned_files": unassigned

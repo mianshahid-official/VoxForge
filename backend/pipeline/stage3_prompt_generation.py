@@ -283,6 +283,9 @@ class Stage3PromptGeneration:
                             or s_sc.generation_status != "generated"
                         )
                         if needs_design:
+                            if getattr(s_sc, "card_data", None):
+                                from app.core.card_data_qc import validate_and_fix_card_data
+                                s_sc.card_data = validate_and_fix_card_data(s_sc.card_data)
                             s_sc.motion_spec = MotionGraphicsEngine.direct_custom_html_with_llm(
                                 s_sc,
                                 story_context=story_ctx,

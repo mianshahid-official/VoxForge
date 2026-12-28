@@ -159,10 +159,17 @@ def test_video_renderer_splices_map_mp4_and_still_image(tmp_path: Path):
 
 
 def test_word_boundary_heuristics_avoid_false_positives():
-    sc = _make_scene(10, 0.0, 4.0, modality="tactical_map", subject="Workers' strike and ownership dispute")
-    sc.narration_excerpt = "The partnership faced a workers' strike over railroaded contracts."
+    import pytest
+    # Unresolved geography must fail loudly (no fabricated Norway/Russia fallback)
+    sc_no_geo = _make_scene(10, 0.0, 4.0, modality="tactical_map", subject="Workers' strike and ownership dispute")
+    sc_no_geo.narration_excerpt = "The partnership faced a workers' strike over railroaded contracts."
+    with pytest.raises(ValueError, match="Map geography unresolved"):
+        MapEngine.infer_map_spec(sc_no_geo)
+
+    # With a real country, bare 'strike' and 'railroaded' must NOT trigger blast/explosion geomap scene
+    sc = _make_scene(11, 0.0, 4.0, modality="tactical_map", subject="France workers' strike and ownership dispute")
+    sc.narration_excerpt = "In France, the partnership faced a workers' strike over railroaded contracts."
     spec = MapEngine.infer_map_spec(sc)
-    # Bare 'strike' and 'railroaded' must NOT trigger blast/explosion geomap scene
     assert spec["engine"] == "mapcast"
 
 

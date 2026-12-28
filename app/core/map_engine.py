@@ -375,7 +375,12 @@ class MapEngine:
         is_chart = not is_indoor and bool(_RE_CHART.search(text))
 
         if GEOMAP_ENTRY.exists() and (is_pipeline or is_blast or is_ship or is_chart):
-            center = matched_countries[0][1] if matched_countries else (10.75, 59.91)
+            if not matched_countries:
+                raise ValueError(
+                    f"Map geography unresolved for geomap scene '{scene.scene_id}': could not resolve "
+                    f"any country/region from '{scene.visual_subject}'. Refusing to default to Oslo."
+                )
+            center = matched_countries[0][1]
             layers: List[Dict[str, Any]] = []
             title = cls.sanitize_map_title(scene.visual_subject or "HISTORICAL MAP", scene)
             year_m = re.search(r"\b(1[789]\d{2}|20[0-2]\d)\b", text)
@@ -422,7 +427,10 @@ class MapEngine:
             )
 
         if not matched_countries:
-            matched_countries = [("Norway", (10.75, 59.91)), ("Russia", (37.62, 55.75))]
+            raise ValueError(
+                f"Map geography unresolved for scene '{scene.scene_id}': could not resolve any "
+                f"country/region from '{scene.visual_subject}'. Refusing to fabricate a fallback map."
+            )
 
         palette = ["#2B5B84", "#8C2D19", "#6E6252", "#B8860B"]
         highlights = []
@@ -555,6 +563,14 @@ class MapEngine:
     @classmethod
     def _prepare_spec(cls, scene: VisualScene, width: int, height: int, fps: int) -> Dict[str, Any]:
         spec = cls.infer_map_spec(scene)
+        era_year = getattr(scene, "era_year", None)
+        map_focus = list(getattr(scene, "map_focus", None) or [])
+        if era_year is not None and isinstance(spec.get("highlights"), list):
+            for h in spec["highlights"]:
+                if isinstance(h, dict) and h.get("label"):
+                    allowed_lbls = cls.filter_period_labels([h["label"]], era_year=era_year, map_focus=map_focus)
+                    h["label"] = cls.format_map_label(allowed_lbls[0], max_len=24) if allowed_lbls else ""
+        cls.validate_map_spec_geography(spec, scene)
         spec["width"] = width
         spec["height"] = height
         spec["fps"] = fps

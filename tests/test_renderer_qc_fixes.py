@@ -200,3 +200,26 @@ def test_fix8_consecutive_asset_reuse_and_duration_compliance(tmp_path):
     assert "001" in errs[0] and "002" in errs[0]
     assert check_shot_duration_compliance("001", 3.0, 3.15, tolerance=0.2)
     assert not check_shot_duration_compliance("001", 3.0, 3.5, tolerance=0.2)
+
+
+def test_stage4_bind_images_skips_animated_scenes(tmp_path):
+    from backend.pipeline.stage4_rendering import Stage4RenderingManager
+
+    img_dir = tmp_path / "imgs"
+    img_dir.mkdir()
+    (img_dir / "001.jpg").write_bytes(b"img1")
+    (img_dir / "002.jpg").write_bytes(b"img2")
+
+    s1 = VisualScene(scene_id="001", start=0.0, end=3.0, duration=3.0, visual_subject="Map", visual_modality="tactical_map")
+    s2 = VisualScene(scene_id="002", start=3.0, end=6.0, duration=3.0, visual_subject="Still A", visual_modality="cinematic_scene")
+    s3 = VisualScene(scene_id="003", start=6.0, end=9.0, duration=3.0, visual_subject="Card", visual_modality="data_counter")
+    s4 = VisualScene(scene_id="004", start=9.0, end=12.0, duration=3.0, visual_subject="Still B", visual_modality="cinematic_scene")
+
+    res = Stage4RenderingManager.bind_images_from_directory([s1, s2, s3, s4], str(img_dir))
+    assert res["assigned"] == 2
+    assert res["missing"] == 0
+    assert s1.image_path is None
+    assert s3.image_path is None
+    assert s2.image_path.endswith("001.jpg")
+    assert s4.image_path.endswith("002.jpg")
+
