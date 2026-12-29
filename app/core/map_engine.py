@@ -128,6 +128,52 @@ class MapEngine:
         return kw
 
     @staticmethod
+    def is_macro_geography_scene(
+        text: str,
+        map_focus: Optional[List[str]] = None,
+        route_endpoints: Optional[List[str]] = None,
+    ) -> bool:
+        """
+        Determines whether a beat genuinely describes macro geography that `mapcast`
+        can render cleanly (2+ countries/empires, whole regions, seas, or inter-city routes).
+        Rejects single-city landmarks, ditches, walls, gates, breaches, and calendar dates.
+        """
+        combined = " ".join([str(text or ""), " ".join(map_focus or []), " ".join(route_endpoints or [])]).lower()
+        if not combined.strip():
+            return False
+        # Micro/tactical single-city features or non-geographic concepts that collapse to bad country blobs
+        _micro_only = re.compile(
+            r"\b(ditch|moat|trench|breach|gate|wall section|rampart|battlement|tower|terrace|corridor|"
+            r"tunnel|gallery|siege tower|chain links|third week of|second week of|lack of incoming|"
+            r"hopelessness|stalemate|artillery zone|bombardment zone|street|alley|palace|tent)\b",
+            re.I,
+        )
+        # Check how many real known macro countries/regions appear
+        matched_macro = {
+            cname
+            for kw, (cname, _) in KNOWN_PLACES.items()
+            if re.search(rf"\b{re.escape(kw)}\b", combined)
+        }
+        has_macro_cue = bool(
+            re.search(
+                r"\b(empire|continent|kingdom|republic|nation|country|countries|route|voyage|trade route|"
+                r"expansion|territory|territories|border|sea|ocean|strait|peninsula|balkans|anatolia|"
+                r"mediterranean|europe|asia|africa|americas|peloponnese|across the|radiating from)\b",
+                combined,
+                re.I,
+            )
+        )
+        if len(route_endpoints or []) >= 2:
+            return True
+        if len(matched_macro) >= 2:
+            return True
+        if _micro_only.search(combined) and len(matched_macro) < 2:
+            return False
+        if len(map_focus or []) >= 2:
+            return True
+        return has_macro_cue
+
+    @staticmethod
     def sanitize_map_title(raw_title: str, scene: Optional[VisualScene] = None) -> str:
         """Strips leaked prompt scaffolding (e.g. 'TACTICAL MAP OVERLAY DISPLAYING') from map titles."""
         txt = str(raw_title or "").strip()

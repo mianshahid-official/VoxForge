@@ -62,7 +62,8 @@ def test_fix1_narrator_cue_validation_quota_gap_and_hook():
         hook_design=HookDesign(visual_id="001", strategy="open", rationale="ok"),
         visuals=visuals,
     )
-    quotas = load_director_quotas("century_old_photograph")
+    quotas = dict(load_director_quotas("century_old_photograph"))
+    quotas.update({"narrator_enabled": True, "narrator_min_ratio": 0.30, "narrator_max_ratio": 0.40, "narrator_max_gap": 3})
     errs = validate_director_plan(plan, words, quotas, enforce_exact_quota=True)
     assert errs == [], f"Unexpected errors: {errs}"
 

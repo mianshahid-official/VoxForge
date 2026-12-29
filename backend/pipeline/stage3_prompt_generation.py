@@ -805,7 +805,7 @@ INSTRUCTIONS:
 1. Write rich, concrete, camera-ready continuous prose of **180 to 220 words** per prompt. (Prompts featuring Bible characters, specific locations, or key props may be longer if needed to include every visual detail from the Bibles.)
 2. ABSOLUTELY NO HEADINGS OR BULLETS: Do NOT include section titles, bold labels ('**Subject:**'), bullet points, or /imagine flags.
 3. STRICT BIBLE COMPLIANCE: Whenever a Character, Environment, or Key Prop from the Production Bibles appears or is referenced in a scene, embed their exact physical traits, clothing, architecture, lighting, and prop details from the Bibles.
-4. UNIQUENESS: Make every scene visually distinct and faithful to its own narration segment — do NOT copy-paste or repeat the same setting/framing across different scenes.
+4. UNIQUENESS & CONCRETE GROUNDING: Make every scene visually distinct and faithful to its own narration segment — do NOT copy-paste or repeat the same setting/framing across different scenes. Never write vague/empty scenes ('dark empty space', 'blank void', 'nothing visible') — replace with concrete period architecture, props, or aftermath details grounded in the narration and Bibles. If the storyboard brief contradicts the scene's narration (e.g., wrong weapon/action), ALWAYS prioritize depicting the scene's actual narration words.
 5. STRICT STYLE ENFORCEMENT: Every prompt MUST strictly adhere to the Style Directives for '{style_name}'.
 6. Return JSON with key "scenes" containing a list of objects with "scene_id", "prompt", and "negative_prompt".
 {char_guard}{archival_rule}

@@ -37,6 +37,93 @@ class JSONImportResult:
         self.raw_data = raw_data or {}
 
 
+def align_whisper_words_to_script(
+    narration: NarrationData,
+    script_text: str,
+) -> NarrationData:
+    """
+    Aligns Whisper's phonetic word tokens to the exact spelling in `script_text`
+    using difflib.SequenceMatcher — preserving Whisper's exact timestamps while
+    eliminating phonetic typos (e.g. 'bulgers'->'Bulgars', 'sales'->'sails',
+    'Hajiya Sophia'->'Hagia Sophia', '7 ,000'->'7,000') for any language.
+    Zero hardcoded word lists.
+    """
+    if not narration or not narration.words or not (script_text or "").strip():
+        return narration
+
+    def _norm(tok: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", (tok or "").lower())
+
+    script_tokens = script_text.split()
+    if not script_tokens:
+        return narration
+
+    w_list = list(narration.words)
+    w_norms = [_norm(w.word) for w in w_list]
+    s_norms = [_norm(t) for t in script_tokens]
+
+    sm = difflib.SequenceMatcher(None, w_norms, s_norms, autojunk=False)
+    aligned: List[WordTimestamp] = []
+
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            for wi, sj in zip(range(i1, i2), range(j1, j2)):
+                aligned.append(WordTimestamp(
+                    word=script_tokens[sj],
+                    start=w_list[wi].start,
+                    end=w_list[wi].end,
+                    index=len(aligned),
+                ))
+        elif tag == "replace":
+            # Map script tokens evenly across Whisper's time span for this phrase
+            t_start = float(w_list[i1].start)
+            t_end = max(t_start + 0.05, float(w_list[i2 - 1].end))
+            n_s = max(1, j2 - j1)
+            if n_s == (i2 - i1):
+                for k in range(n_s):
+                    aligned.append(WordTimestamp(
+                        word=script_tokens[j1 + k],
+                        start=w_list[i1 + k].start,
+                        end=w_list[i1 + k].end,
+                        index=len(aligned),
+                    ))
+            else:
+                step = (t_end - t_start) / float(n_s)
+                for k in range(n_s):
+                    st = round(t_start + k * step, 3)
+                    en = round(t_start + (k + 1) * step, 3)
+                    aligned.append(WordTimestamp(
+                        word=script_tokens[j1 + k],
+                        start=st,
+                        end=max(st + 0.01, en),
+                        index=len(aligned),
+                    ))
+        elif tag == "delete":
+            # Extra split Whisper artifact token (e.g. stray punctuation) — skip cleanly
+            continue
+        elif tag == "insert":
+            # Script token missed by Whisper — interpolate tiny span at neighboring timestamp
+            prev_t = float(aligned[-1].end) if aligned else float(w_list[0].start)
+            for sj in range(j1, j2):
+                aligned.append(WordTimestamp(
+                    word=script_tokens[sj],
+                    start=round(prev_t, 3),
+                    end=round(prev_t + 0.05, 3),
+                    index=len(aligned),
+                ))
+                prev_t += 0.05
+
+    if not aligned:
+        return narration
+    return NarrationData(
+        duration_seconds=narration.duration_seconds,
+        words=aligned,
+        transcript=" ".join(w.word for w in aligned),
+        alignment_engine=narration.alignment_engine,
+        audio_file=narration.audio_file,
+    )
+
+
 def import_script_json(file_path_or_str: str) -> JSONImportResult:
     """
     Parses and validates a script JSON file or string.

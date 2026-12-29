@@ -193,6 +193,31 @@ def _allocate_chunk_targets(
     return per_chunk
 
 
+def _is_duplicate_brief(brief_a: str, brief_b: str, threshold: float = 0.80) -> bool:
+    """Returns True if two consecutive content_briefs are exact or near-identical duplicates."""
+    def _toks(s: str) -> set:
+        return {w for w in re.findall(r"[a-z0-9]+", (s or "").lower()) if len(w) > 2}
+    ta, tb = _toks(brief_a), _toks(brief_b)
+    if not ta or not tb:
+        return False
+    if ta == tb:
+        return True
+    inter = len(ta & tb)
+    union = len(ta | tb)
+    return (inter / float(union)) >= threshold if union else False
+
+
+def _scrub_forbidden_style_terms(brief: str, allowed_modalities: List[str], style_id: str = "") -> str:
+    """Removes style-leaking terms (e.g. 'stickadox'/'stickman') when excluded by the active style."""
+    txt = str(brief or "").strip()
+    if not txt:
+        return txt
+    allowed_set = set(allowed_modalities or [])
+    if "stickadox_scene" not in allowed_set or "century_old" in (style_id or "").lower():
+        txt = re.sub(r"\b(?:stickadox|stickman|stick[\s-]?figure)\s*(?:diagram|scene|animation|character)?\b", "archival diagram", txt, flags=re.I)
+    return re.sub(r"\s{2,}", " ", txt).strip()
+
+
 def _extract_json_payload(raw: str) -> Any:
     txt = (raw or "").strip()
     txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt, flags=re.IGNORECASE | re.DOTALL).strip()
@@ -699,6 +724,14 @@ class VisualDirector:
         # Small synthetic unit-test plans (< 8 visuals) still execute LLM repair rounds and fail loudly.
         if violations and len(plan.visuals) >= 8 and max_repair_rounds > 0:
             plan = cls._mechanically_normalize_plan(plan, words, quotas, style_id, ratio, language)
+            plan = cls._rewrite_duplicate_shots_with_llm(
+                system_prompt=system_prompt,
+                plan=plan,
+                bible_json=bible_json,
+                quotas=quotas,
+                style_id=style_id,
+                engine=engine,
+            )
             violations = validate_director_plan(plan, words, quotas, enforce_exact_quota=enforce_q)
         else:
             while violations and repair_round < max_repair_rounds:
@@ -847,7 +880,7 @@ class VisualDirector:
                 "NO FIXED QUOTA — purely content-driven! Choose the single best modality for each beat strictly from what the spoken words describe.\n"
                 "  - Default to 'cinematic_scene' (archival photograph) for people, walls, battle action, interiors, mood, and city scenes.\n"
                 "  - Use 'tactical_map' ONLY when the narration genuinely describes macro geography, countries, empires, seas, or multi-city routes. NEVER force a map onto a single-city/harbor/wall beat!\n"
-                "  - Use 'historical_document' ONLY for actual treaties, decrees, quotes, or written proclamations.\n"
+                "  - Use 'historical_document' ONLY for actual treaties, decrees, quotes, or written proclamations (max 2 consecutive document/chart/counter cards; prefer concrete physical scenes otherwise).\n"
                 "  - Use 'data_counter' or 'infographic_chart' ONLY when the narration states concrete numbers/stats worth visualizing.\n"
             )
         )
@@ -1191,12 +1224,116 @@ class VisualDirector:
                 nc = NarratorCue(show=show_n, side=side_n, pose=pose_n, role=role_n)
             rebuilt[idx - 1] = v.model_copy(update={"framing": fr, "narrator_cue": nc})
 
+        # Scrub forbidden style terms & downgrade non-macro tactical_maps to cinematic_scene
+        try:
+            from app.core.map_engine import MapEngine as _ME
+        except Exception:
+            _ME = None
+        for idx, v in enumerate(rebuilt):
+            clean_brief = _scrub_forbidden_style_terms(v.content_brief, allowed_mods, style_id)
+            mod = v.modality
+            if mod == "tactical_map" and _ME is not None:
+                if not _ME.is_macro_geography_scene(f"{v.narration_text} {clean_brief}", v.map_focus, v.route_endpoints):
+                    mod = "cinematic_scene"
+            cam = "static" if (static_stills and mod == "cinematic_scene") else v.camera_motion
+            rebuilt[idx] = v.model_copy(update={"content_brief": clean_brief, "modality": mod, "camera_motion": cam})
+
         hook_design = HookDesign(
             visual_id="001",
             strategy=(plan.hook_design.strategy if plan.hook_design else "opening_reveal"),
             rationale=(plan.hook_design.rationale if plan.hook_design else ""),
         )
         return cls._build_plan_object(rebuilt, hook_design, words, style_id, ratio, language, quotas)
+
+    @classmethod
+    def _rewrite_duplicate_shots_with_llm(
+        cls,
+        system_prompt: str,
+        plan: DirectorPlan,
+        bible_json: str,
+        quotas: Dict[str, Any],
+        style_id: str,
+        engine: Optional[BaseInferenceEngine],
+    ) -> DirectorPlan:
+        """
+        Detects any consecutive duplicate content_brief pairs (e.g. from split >5s shots)
+        and sends ONE small batched request to the active engine (Gemini or Groq) to
+        rewrite ONLY the duplicate shot B with a distinct angle/subject/framing.
+        """
+        if engine is None or len(plan.visuals) < 2:
+            return plan
+        allowed = list(quotas.get("allowed_modalities") or ALL_DIRECTOR_MODALITIES)
+        dup_pairs = []
+        vis = list(plan.visuals)
+        for i in range(1, len(vis)):
+            if _is_duplicate_brief(vis[i - 1].content_brief, vis[i].content_brief):
+                nxt = vis[i + 1] if (i + 1 < len(vis)) else None
+                dup_pairs.append({
+                    "shot_a_readonly": {
+                        "visual_id": vis[i - 1].visual_id,
+                        "narration_text": vis[i - 1].narration_text,
+                        "framing": vis[i - 1].framing,
+                        "content_brief": vis[i - 1].content_brief,
+                    },
+                    "shot_b_rewrite": {
+                        "visual_id": vis[i].visual_id,
+                        "narration_text": vis[i].narration_text,
+                        "current_duplicate_brief": vis[i].content_brief,
+                    },
+                    "next_shot_readonly": (
+                        {"narration_text": nxt.narration_text, "framing": nxt.framing}
+                        if nxt else None
+                    ),
+                })
+        if not dup_pairs:
+            return plan
+
+        rewrite_sys = (
+            system_prompt + "\n\n"
+            "DUPLICATE-SHOT REPAIR RULE: You are fixing duplicate consecutive shots in a documentary storyboard. "
+            "Keep shot A untouched. Rewrite shot B so it directly depicts shot B's own spoken words using a "
+            "completely different camera angle, scale, or concrete subject. Never output forbidden style terms "
+            "(no stickadox/stickman for archival styles) and never write vague empty voids."
+        )
+        user_prompt = (
+            f"Style: {style_id} | ALLOWED_MODALITIES: {json.dumps(allowed)}\n"
+            f"PRODUCTION BIBLES:\n{bible_json[:4000]}\n\n"
+            f"DUPLICATE PAIRS TO FIX ({len(dup_pairs)}):\n{json.dumps(dup_pairs, ensure_ascii=False)}\n\n"
+            'Return ONLY JSON: {"rewrites": [{"visual_id": "009", "modality": "cinematic_scene", '
+            '"framing": "close_up", "content_brief": "..."}]}'
+        )
+        try:
+            raw = engine.generate_text(prompt=user_prompt, system_prompt=rewrite_sys, temperature=0.35, max_tokens=4096)
+            parsed = _extract_json_payload(raw)
+            items = parsed.get("rewrites", []) if isinstance(parsed, dict) else (parsed if isinstance(parsed, list) else [])
+            by_id = {str(it.get("visual_id", "")).zfill(3): it for it in items if isinstance(it, dict) and it.get("content_brief")}
+            static_stills = quotas.get("still_camera_motion") == "static"
+            updated = []
+            for v in vis:
+                rw = by_id.get(v.visual_id)
+                if rw:
+                    new_mod = str(rw.get("modality") or v.modality).strip()
+                    if new_mod not in allowed:
+                        new_mod = "cinematic_scene"
+                    new_brief = _scrub_forbidden_style_terms(str(rw["content_brief"]), allowed, style_id)
+                    new_fr = str(rw.get("framing") or v.framing).strip().lower()
+                    new_cam = "static" if (static_stills and new_mod == "cinematic_scene") else v.camera_motion
+                    updated.append(v.model_copy(update={
+                        "modality": new_mod,
+                        "framing": new_fr,
+                        "camera_motion": new_cam,
+                        "content_brief": new_brief,
+                    }))
+                else:
+                    updated.append(v)
+            plan.visuals = updated
+            counts: Dict[str, int] = {}
+            for v in updated:
+                counts[v.modality] = counts.get(v.modality, 0) + 1
+            plan.modality_counts = counts
+        except Exception as exc:
+            print(f"[VisualDirector] Duplicate rewrite call skipped: {exc}")
+        return plan
 
     @staticmethod
     def _hydrate_visuals(raw_list: List[Dict[str, Any]], words: List[Dict[str, Any]], hook_vid: str) -> List[DirectorVisual]:
