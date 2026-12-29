@@ -895,6 +895,21 @@ class ImagesPanel(QWidget):
             except Exception:
                 pass
 
+    def _collect_image_files(self, target_p: Path) -> List[Path]:
+        """Collect image files from the images folder and any account subfolders (acc1..acc6)."""
+        exts = (".jpg", ".jpeg", ".png", ".webp")
+        found: List[Path] = []
+        if not target_p.exists():
+            return found
+        for p in target_p.iterdir():
+            if p.is_file() and p.suffix.lower() in exts:
+                found.append(p)
+            elif p.is_dir() and not p.name.startswith("."):
+                for sub_f in p.iterdir():
+                    if sub_f.is_file() and sub_f.suffix.lower() in exts:
+                        found.append(sub_f)
+        return sorted(found, key=natural_sort_key)
+
     def _on_watch_tick(self):
         """Poll images folder every 3s; auto-extract new ZIPs and update badge if images appear."""
         if not self.images_folder or not Path(self.images_folder).exists():
@@ -903,23 +918,13 @@ class ImagesPanel(QWidget):
         # Check for any new zip files in images folder or subfolders
         if any(target_p.glob("*.zip")):
             self._auto_extract_zip_files(target_p)
-        exts = (".jpg", ".jpeg", ".png", ".webp")
-        count = sum(1 for f in target_p.iterdir() if f.suffix.lower() in exts)
         for sdir in [p for p in target_p.iterdir() if p.is_dir() and not p.name.startswith(".")]:
             if any(sdir.glob("*.zip")):
                 self._auto_extract_zip_files(sdir)
-            count += sum(1 for f in sdir.iterdir() if f.suffix.lower() in exts)
+        count = len(self._collect_image_files(target_p))
 
         if count != self._last_image_count:
-            self._last_image_count = count
             self._scan_images()
-            if count > 0:
-                self.folder_status_lbl.setText(
-                    f"✓ {count} images detected — click 'AI Auto-Place' to sync!"
-                )
-                self.folder_status_lbl.setStyleSheet(
-                    "font-size: 11px; color: #FF4B4B; margin-top: 2px;"
-                )
 
     def _auto_extract_zip_files(self, target_dir: Path) -> int:
         """
@@ -1090,13 +1095,13 @@ class ImagesPanel(QWidget):
 
         target_path = Path(self.images_folder)
 
-        # Auto-extract any zip files in the images folder and flatten any subfolders first
+        # Auto-extract any zip files in the images folder or account subfolders first
         self._auto_extract_zip_files(target_path)
+        for sdir in [p for p in target_path.iterdir() if p.is_dir() and not p.name.startswith(".")]:
+            if any(sdir.glob("*.zip")):
+                self._auto_extract_zip_files(sdir)
 
-        exts = (".jpg", ".jpeg", ".png", ".webp")
-        # All images are now placed directly in target_path (single flat folder)
-        all_files = [p for p in target_path.iterdir() if p.is_file() and p.suffix.lower() in exts]
-        all_files = sorted(all_files, key=natural_sort_key)
+        all_files = self._collect_image_files(target_path)
 
         self.image_files = [str(p.resolve()) for p in all_files]
         count = len(self.image_files)
