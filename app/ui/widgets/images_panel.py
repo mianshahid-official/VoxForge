@@ -1372,11 +1372,15 @@ class ImagesPanel(QWidget):
         if existing_scenes and (self.images_folder or has_maps):
             from app.core.asset_manager import AssetManager
             maps_dir = str(Path(self._project_dir) / "maps") if self._project_dir else None
-            bound_scenes, _ = AssetManager.auto_bind_images_to_scenes(
-                existing_scenes,
-                self.images_folder or "",
-                maps_folder=maps_dir,
-            )
+            try:
+                bound_scenes, _ = AssetManager.auto_bind_images_to_scenes(
+                    existing_scenes,
+                    self.images_folder or "",
+                    maps_folder=maps_dir,
+                )
+            except Exception as bind_exc:
+                QMessageBox.warning(self, "Image Binding Error", str(bind_exc))
+                return
             scenes = bound_scenes
             time_per_image = duration / float(max(1, len(scenes)))
         else:

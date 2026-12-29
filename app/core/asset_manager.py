@@ -129,6 +129,19 @@ class AssetManager:
         still_scenes = [s for s in scenes if getattr(s, "needs_still_image_export", True)]
         prompt_to_scene: Dict[int, VisualScene] = {idx + 1: s for idx, s in enumerate(still_scenes)}
 
+        max_manifest_end = max(int(b["end"]) for b in batches)
+        non_empty_acc_dirs = 0
+        for b in batches:
+            b_cand = Path(b.get("download_dir") or (img_root / str(b.get("account") or "")))
+            if not b_cand.exists() and (img_root / str(b.get("account") or "")).exists():
+                b_cand = img_root / str(b.get("account") or "")
+            if b_cand.exists() and any(
+                f.is_file() and (f.suffix.lower() in IMAGE_EXTENSIONS or f.suffix.lower() == ".zip")
+                for f in b_cand.iterdir()
+            ):
+                non_empty_acc_dirs += 1
+        single_folder_bulk = (non_empty_acc_dirs <= 1)
+
         global_files: Dict[int, Path] = {}
         duplicates: List[Tuple[int, str, str]] = []
 
@@ -179,6 +192,8 @@ class AssetManager:
                     global_num = raw_num
                 elif 1 <= raw_num <= (end - start + 1):
                     global_num = start + raw_num - 1
+                elif single_folder_bulk and 1 <= raw_num <= max_manifest_end:
+                    global_num = raw_num
                 else:
                     raise ValueError(
                         f"Image '{f.name}' (#{raw_num}) in {acc} falls outside manifest range [{start}-{end}]."

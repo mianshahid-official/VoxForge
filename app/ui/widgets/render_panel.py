@@ -676,7 +676,11 @@ class RenderPanel(QWidget):
 
         if img_dir_cand:
             from app.core.asset_manager import AssetManager
-            self.scenes, _ = AssetManager.auto_bind_images_to_scenes(self.scenes, img_dir_cand)
+            try:
+                self.scenes, _ = AssetManager.auto_bind_images_to_scenes(self.scenes, img_dir_cand)
+            except Exception as bind_exc:
+                QMessageBox.warning(self, "Image Binding Error", str(bind_exc))
+                return
 
         self.render_btn.setEnabled(False)
         self.progress_bar.setValue(5)
