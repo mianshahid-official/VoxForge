@@ -579,7 +579,7 @@ class VisualDirector:
         animation_ratio: Optional[float] = None,
         language: str = "en",
         project_dir: Optional[Path] = None,
-        chunk_word_limit: int = 120,
+        chunk_word_limit: int = 180,
         max_repair_rounds: int = 3,
         progress_callback: Optional[Callable[[float, str], None]] = None,
     ) -> DirectorPlan:
@@ -732,6 +732,17 @@ class VisualDirector:
                 style_id=style_id,
                 engine=engine,
             )
+            # Re-check adjacent (modality, framing) variety after LLM duplicate rewrites
+            framings = ["wide", "medium", "close_up", "overhead", "aerial", "detail"]
+            fixed_vis = list(plan.visuals)
+            prev_combo: Optional[Tuple[str, str]] = None
+            for idx, v in enumerate(fixed_vis):
+                fr = (v.framing or "medium").strip().lower()
+                if (v.modality, fr) == prev_combo:
+                    fr = next(f for f in framings if (v.modality, f) != prev_combo)
+                    fixed_vis[idx] = v.model_copy(update={"framing": fr})
+                prev_combo = (fixed_vis[idx].modality, fixed_vis[idx].framing)
+            plan.visuals = fixed_vis
             violations = validate_director_plan(plan, words, quotas, enforce_exact_quota=enforce_q)
         else:
             while violations and repair_round < max_repair_rounds:
