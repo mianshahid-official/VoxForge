@@ -137,6 +137,15 @@ def scan_project_assets(project_dir: Path) -> Tuple[List[VisualScene], str, Opti
                 narration_excerpt=str(item.get("narration_excerpt") or ""),
                 visual_subject=str(item.get("visual_subject") or f"Scene {sid}"),
                 prompt=str(item.get("prompt") or ""),
+                visual_modality=str(item.get("visual_modality") or "cinematic_scene"),
+                map_video_path=item.get("map_video_path"),
+                motion_video_path=item.get("motion_video_path"),
+                stickadox_video_path=item.get("stickadox_video_path"),
+                overlay_video_path=item.get("overlay_video_path"),
+                camera_motion=item.get("camera_motion"),
+                transition_in=str(item.get("transition_in") or "cut"),
+                narrator_cue=item.get("narrator_cue"),
+                show_subtitles=bool(item.get("show_subtitles", True)),
                 generation_status="generated",
                 is_approved=True,
             )
@@ -166,47 +175,39 @@ def scan_project_assets(project_dir: Path) -> Tuple[List[VisualScene], str, Opti
                 narration = res.narration
                 break
 
-    # Scan images/ folder (recursive fallback if nested, sorted naturally)
+    # Scan images/ + maps/ + motion/ + stickadox/ via AssetManager (mixed still + animated timelines)
     images_dir = project_dir / "images"
     if not images_dir.exists():
         raise FileNotFoundError(f"images/ folder not found in {project_dir}")
 
-    img_exts = {".png", ".jpg", ".jpeg", ".webp"}
-    image_files = sorted(
-        [f for f in images_dir.rglob("*") if f.is_file() and f.suffix.lower() in img_exts],
-        key=_natural_num_key,
+    from app.core.asset_manager import AssetManager
+    maps_dir = project_dir / "maps"
+    scenes, bound_count = AssetManager.auto_bind_images_to_scenes(
+        scenes,
+        str(images_dir),
+        maps_folder=str(maps_dir) if maps_dir.exists() else None,
     )
 
-    if len(image_files) != len(scenes):
-        raise RuntimeError(
-            f"Image count mismatch! Found {len(image_files)} image(s) in '{images_dir}', "
-            f"but timeline.json has {len(scenes)} scene(s). Stopping render to prevent out-of-sync video."
+    still_scenes = [s for s in scenes if getattr(s, "needs_image_prompt", True)]
+    missing_stills = [s.scene_id for s in still_scenes if not (s.image_path and Path(s.image_path).is_file())]
+    missing_anims = [
+        s.scene_id for s in scenes
+        if not getattr(s, "needs_image_prompt", True)
+        and not (
+            (s.map_video_path and Path(s.map_video_path).is_file())
+            or (s.motion_video_path and Path(s.motion_video_path).is_file())
+            or (s.stickadox_video_path and Path(s.stickadox_video_path).is_file())
         )
-
-    # Map images by exact numeric scene index or sorted order
-    by_num: Dict[int, Path] = {}
-    for f in image_files:
-        m = re.search(r"(\d+)", f.stem)
-        if m:
-            num = int(m.group(1))
-            if num not in by_num:
-                by_num[num] = f
-
-    missing_indices: List[int] = []
-    for idx, sc in enumerate(scenes, start=1):
-        matched = by_num.get(idx)
-        if matched is None and len(by_num) == 0:
-            matched = image_files[idx - 1]
-        if matched is None:
-            missing_indices.append(idx)
-        else:
-            sc.image_path = str(matched.resolve())
-
-    if missing_indices:
-        preview = ", ".join(str(i) for i in missing_indices[:10])
+    ]
+    if missing_stills or missing_anims:
+        parts = []
+        if missing_stills:
+            parts.append(f"{len(missing_stills)} still image(s): {', '.join(missing_stills[:10])}")
+        if missing_anims:
+            parts.append(f"{len(missing_anims)} animation(s): {', '.join(missing_anims[:10])}")
         raise RuntimeError(
-            f"Missing numbered image(s) for scene(s): {preview}"
-            f"{'...' if len(missing_indices) > 10 else ''}. Stopping render."
+            f"Missing assets — {'; '.join(parts)} "
+            f"(bound {bound_count}/{len(scenes)} total scenes). Stopping render."
         )
 
     return scenes, str(audio_path.resolve()), narration

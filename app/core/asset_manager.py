@@ -525,12 +525,18 @@ class AssetManager:
         manifest = cls.load_download_manifest(Path(images_folder)) if images_folder else None
         if manifest is not None:
             res = cls.bind_by_manifest(scenes, images_folder, manifest=manifest, maps_folder=maps_folder)
-            if res["missing_scene_ids"]:
-                print(
-                    f"[AssetManager] WARNING: {len(res['missing_scene_ids'])} scene(s) missing images "
-                    f"(not filled sequentially): {', '.join(res['missing_scene_ids'][:20])}"
-                )
-            return res["scenes"], res["bound_count"]
+            bound_stills = sum(
+                1 for s in res["scenes"]
+                if getattr(s, "needs_image_prompt", True) and s.image_path and Path(s.image_path).is_file()
+            )
+            if bound_stills > 0:
+                if res["missing_scene_ids"]:
+                    print(
+                        f"[AssetManager] WARNING: {len(res['missing_scene_ids'])} scene(s) missing images "
+                        f"(not filled sequentially): {', '.join(res['missing_scene_ids'][:20])}"
+                    )
+                return res["scenes"], res["bound_count"]
+            print("[AssetManager] Manifest matched 0 still images — falling back to images/ folder scan.")
 
         image_files = cls.scan_folder_for_images(images_folder) if images_folder else []
         maps_dir = Path(maps_folder) if maps_folder else (Path(images_folder).parent / "maps" if images_folder else None)
