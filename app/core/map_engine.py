@@ -377,6 +377,8 @@ class MapEngine:
                     hc = {"country": name, "label": name.upper(), "color": imperial_palette[h_idx % len(imperial_palette)]}
                 else:
                     continue
+                if str(hc.get("style", "")).strip().lower() in ("", "solid", "highlight"):
+                    hc["style"] = "flag"
                 c_col = str(hc.get("color", "") or "").strip().lower()
                 if not c_col or c_col in blue_like or c_col == "blue":
                     hc["color"] = imperial_palette[h_idx % len(imperial_palette)]
@@ -482,7 +484,7 @@ class MapEngine:
         highlights = []
         for idx, (cname, _) in enumerate(matched_countries[:4]):
             lbl = "RUSSIA\n(Siberia)" if cname == "Russia" and "siberia" in text else cname.upper()
-            highlights.append({"country": cname, "style": "highlight" if len(matched_countries) <= 2 else "solid", "color": palette[idx % len(palette)], "label": lbl})
+            highlights.append({"country": cname, "style": "flag", "color": palette[idx % len(palette)], "label": lbl})
 
         camera = "globe" if re.search(r"\b(global|world)\b", text) else ("fly" if len(highlights) >= 2 else "zoom-in")
         return cls.normalize_map_spec(
@@ -546,7 +548,7 @@ class MapEngine:
             "   {\n"
             f'     "engine": "mapcast", "basemap": "{"imperial_atlas" if map_style == "imperial_atlas" else "paper"}", "camera": "fly" | "zoom-in" | "globe",\n'
             '     "effects": {"grade": "muted", "vignette": 0.45, "borders": true},\n'
-            "     \"highlights\": [{\"country\": \"United Kingdom\", \"label\": \"ENGLAND\", \"style\": \"solid\", \"color\": \"#B93632\", \"capital\": true}]\n"
+            "     \"highlights\": [{\"country\": \"United Kingdom\", \"label\": \"ENGLAND\", \"style\": \"flag\", \"color\": \"#B93632\", \"capital\": true}]\n"
             "   }\n"
             "   IMPERIAL ATLAS PALETTE RULE (MANDATORY): Blue is STRICTLY reserved for oceans/water — NEVER color any country blue! Use these distinct non-blue faction colors in order:\n"
             "     - Primary focus country: '#B93632' (Imperial Crimson Red)\n"
