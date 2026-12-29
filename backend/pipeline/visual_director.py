@@ -969,12 +969,26 @@ class VisualDirector:
                 f"CURRENT CHUNK VISUALS:\n{json.dumps(chunk_payload, ensure_ascii=False)}\n\n"
                 "Return the complete repaired JSON object with 'hook_design' and 'visuals'."
             )
-            raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.15, max_tokens=8192)
-            parsed = _extract_json_payload(raw)
-            if isinstance(parsed, list):
-                parsed = {"visuals": parsed}
-            if not isinstance(parsed, dict) or not isinstance(parsed.get("visuals"), list):
-                raise ValueError(f"Pass 3 repair chunk {ci} did not return a 'visuals' array.")
+            parsed = None
+            for _att in range(2):
+                raw = engine.generate_text(
+                    prompt=user_prompt if _att == 0 else (user_prompt + "\n\nCRITICAL: Previous output was truncated. Return strictly valid complete JSON."),
+                    system_prompt=system_prompt,
+                    temperature=0.15 if _att == 0 else 0.1,
+                    max_tokens=8192,
+                )
+                try:
+                    cand = _extract_json_payload(raw)
+                    if isinstance(cand, list):
+                        cand = {"visuals": cand}
+                    if isinstance(cand, dict) and isinstance(cand.get("visuals"), list) and cand["visuals"]:
+                        parsed = cand
+                        break
+                except ValueError:
+                    continue
+            if parsed is None:
+                # Keep original chunk so whole-plan validator reports remaining violations cleanly instead of crashing at 88%
+                return ci, v_chunk, None
             hk_override = parsed.get("hook_design") if (ci == 1 and isinstance(parsed.get("hook_design"), dict)) else None
             repaired_chunk = cls._hydrate_visuals(parsed["visuals"], words, hook_design.visual_id if ci == 1 else "")
             return ci, repaired_chunk, hk_override
