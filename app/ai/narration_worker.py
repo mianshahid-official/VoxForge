@@ -392,8 +392,16 @@ class BiblesAndStoryboardWorker(QThread):
             self.bibles_ready.emit(bibles_dict, analysis)
             self.progress_updated.emit(30, "Stage 2/2: Slicing narration & generating visual storyboard...")
 
-            def _on_sb_progress(done: int, total: int, msg: str):
-                pct = 30 + int((done / max(1, total)) * 68)
+            def _on_sb_progress(*args):
+                if len(args) == 2:
+                    pct_raw, msg = args
+                    pct = 30 + int((float(pct_raw) / 100.0) * 68)
+                elif len(args) >= 3:
+                    done, total, msg = args[0], args[1], args[2]
+                    pct = 30 + int((float(done) / max(1.0, float(total))) * 68)
+                else:
+                    pct = 30
+                    msg = str(args[0]) if args else "Generating storyboard..."
                 self.progress_updated.emit(min(98, pct), f"Stage 2/2: {msg}")
 
             scenes = Stage2VisualStoryboard.execute(

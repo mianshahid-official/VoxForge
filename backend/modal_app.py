@@ -271,7 +271,7 @@ def prepare_project_cloud(
 
     map_scenes = [s for s in scenes if s.is_map_scene]
     stick_scenes = [s for s in scenes if not s.is_map_scene and s.is_stickadox_scene]
-    motion_scenes = [s for s in scenes if s.needs_image_prompt and s.is_motion_scene]
+    motion_scenes = [s for s in scenes if not s.is_map_scene and not s.is_stickadox_scene and s.is_motion_scene]
     print(
         f"[STAGE 3] Total={len(scenes)} | Maps={len(map_scenes)} | Stickadox={len(stick_scenes)} | Motion={len(motion_scenes)}",
         flush=True,

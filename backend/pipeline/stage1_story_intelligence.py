@@ -222,33 +222,51 @@ Return ONLY valid JSON.
         if engine is None:
             engine = GroqInferenceEngine(default_model=model)
 
-        raw_response = engine.generate_text(
-            prompt=user_prompt,
-            system_prompt=system_prompt,
-            temperature=0.2,
-            max_tokens=8192
-        )
-
-        clean_json = raw_response.strip()
-        if clean_json.startswith("```"):
-            clean_json = re.sub(r"^```(?:json)?\s*", "", clean_json)
-            clean_json = re.sub(r"\s*```$", "", clean_json)
-
         parsed: Dict[str, Any] = {}
-        try:
-            parsed = json.loads(clean_json)
-        except Exception:
+        last_err: Optional[Exception] = None
+        last_snippet = ""
+        for attempt in range(2):
+            prompt_to_send = user_prompt if attempt == 0 else (
+                user_prompt + "\n\nCRITICAL: Your previous response was truncated mid-JSON. "
+                "Return ONE complete, concise, strictly valid JSON object with no truncation."
+            )
+            raw_response = engine.generate_text(
+                prompt=prompt_to_send,
+                system_prompt=system_prompt,
+                temperature=0.2 if attempt == 0 else 0.1,
+                max_tokens=8192,
+            )
+            clean_json = (raw_response or "").strip()
+            if clean_json.startswith("```"):
+                clean_json = re.sub(r"^```(?:json)?\s*", "", clean_json)
+                clean_json = re.sub(r"\s*```$", "", clean_json)
+            last_snippet = clean_json[:250]
             try:
-                parsed = BaseInferenceEngine.repair_and_parse_json(clean_json)
-            except Exception as e:
-                m = re.search(r"(\{.*\})", clean_json, re.DOTALL)
-                if m:
-                    try:
-                        parsed = json.loads(m.group(1))
-                    except Exception:
-                        pass
-                if not parsed:
-                    raise RuntimeError(f"Stage 1 Story Intelligence JSON parsing failed: {e}. Raw snippet: {clean_json[:250]}")
+                parsed = json.loads(clean_json)
+                if isinstance(parsed, dict) and parsed:
+                    break
+            except Exception as e1:
+                last_err = e1
+                try:
+                    parsed = BaseInferenceEngine.repair_and_parse_json(clean_json)
+                    if isinstance(parsed, dict) and parsed:
+                        break
+                except Exception as e2:
+                    last_err = e2
+                    m = re.search(r"(\{.*\})", clean_json, re.DOTALL)
+                    if m:
+                        try:
+                            parsed = json.loads(m.group(1))
+                            if isinstance(parsed, dict) and parsed:
+                                break
+                        except Exception:
+                            pass
+            parsed = {}
+        if not parsed:
+            raise RuntimeError(
+                f"Stage 1 Story Intelligence JSON parsing failed after 2 attempts: {last_err}. "
+                f"Raw snippet: {last_snippet}"
+            )
 
         # If Groq truncated the initial response (e.g. under 800-token OTPM cap),
         # run a focused follow-up call to fill any missing bible sections.

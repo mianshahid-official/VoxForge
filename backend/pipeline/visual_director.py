@@ -554,7 +554,7 @@ class VisualDirector:
         animation_ratio: Optional[float] = None,
         language: str = "en",
         project_dir: Optional[Path] = None,
-        chunk_word_limit: int = 240,
+        chunk_word_limit: int = 120,
         max_repair_rounds: int = 3,
         progress_callback: Optional[Callable[[float, str], None]] = None,
     ) -> DirectorPlan:
@@ -573,78 +573,112 @@ class VisualDirector:
 
         bible_json = _full_bible_json(story_intelligence)
 
-        # ---- PASS 1: Beat Segmentation (chunked with continuity carried forward) ----
-        raw_beats: List[Dict[str, Any]] = []
-        continuity = {"who": [], "where": "", "when": ""}
+        # ---- PASS 1: Beat Segmentation (parallel across chunks when > 1 chunk) ----
         total_words = len(words)
-        cursor = 0
-        chunk_idx = 0
-        while cursor < total_words:
-            chunk_idx += 1
-            chunk_end = min(total_words, cursor + chunk_word_limit)
-            chunk_words = words[cursor:chunk_end]
-            if progress_callback:
-                progress_callback(
-                    10.0 + (cursor / total_words) * 25.0,
-                    f"[DIRECTOR] Pass 1: Segmenting idea beats (chunk {chunk_idx})...",
-                )
-            beats = cls._pass1_segment_chunk(
+        p1_word_chunks = [
+            words[c : min(total_words, c + chunk_word_limit)]
+            for c in range(0, total_words, chunk_word_limit)
+        ]
+        if progress_callback:
+            progress_callback(10.0, f"[DIRECTOR] Pass 1: Segmenting idea beats ({len(p1_word_chunks)} chunks)...")
+        if len(p1_word_chunks) == 1:
+            raw_beats = list(cls._pass1_segment_chunk(
                 system_prompt=system_prompt,
-                chunk_words=chunk_words,
+                chunk_words=p1_word_chunks[0],
                 bible_json=bible_json,
-                continuity=continuity,
+                continuity={"who": [], "where": "", "when": ""},
                 style_id=style_id,
                 language=language,
                 engine=engine,
-            )
-            raw_beats.extend(beats)
-            if beats and isinstance(beats[-1].get("continuity_state"), dict):
-                continuity = beats[-1]["continuity_state"]
-            cursor = chunk_end
+            ))
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            def _run_p1(cw):
+                return cls._pass1_segment_chunk(
+                    system_prompt=system_prompt,
+                    chunk_words=cw,
+                    bible_json=bible_json,
+                    continuity={"who": [], "where": "", "when": ""},
+                    style_id=style_id,
+                    language=language,
+                    engine=engine,
+                )
+            with ThreadPoolExecutor(max_workers=min(6, len(p1_word_chunks))) as pool:
+                p1_results = list(pool.map(_run_p1, p1_word_chunks))
+            raw_beats = [b for chunk_b in p1_results for b in chunk_b]
 
-        # ---- PASS 2: Modality + Presentation Assignment (chunked with continuity + exact quotas) ----
+        # ---- PASS 2: Modality + Presentation Assignment (parallel across chunks with exact quotas) ----
         beat_chunks = _chunk_beats_by_words(raw_beats, chunk_word_limit)
         total_targets = resolve_exact_modality_quotas(len(raw_beats), ratio, quotas)
         chunk_targets = _allocate_chunk_targets([len(ch) for ch in beat_chunks], total_targets)
 
-        all_visuals: List[DirectorVisual] = []
-        hook_design: Optional[HookDesign] = None
-        continuity = {"who": [], "where": "", "when": ""}
-        prev_combo: Optional[Tuple[str, str]] = None
-        used_setup_ids: List[str] = []
-        visual_offset = 0
+        offsets: List[int] = []
+        running_off = 0
+        for ch in beat_chunks:
+            offsets.append(running_off)
+            running_off += len(ch)
 
-        for ci, (b_chunk, c_targets) in enumerate(zip(beat_chunks, chunk_targets), start=1):
-            if progress_callback:
-                progress_callback(
-                    40.0 + (ci / max(1, len(beat_chunks))) * 25.0,
-                    f"[DIRECTOR] Pass 2: Assigning modalities & presentation (chunk {ci}/{len(beat_chunks)})...",
-                )
-            vis_chunk, hk_chunk = cls._pass2_assign_chunk(
+        if progress_callback:
+            progress_callback(40.0, f"[DIRECTOR] Pass 2: Assigning modalities & presentation ({len(beat_chunks)} chunks)...")
+        if len(beat_chunks) == 1:
+            vis_0, hk_0 = cls._pass2_assign_chunk(
                 system_prompt=system_prompt,
-                beats=b_chunk,
-                visual_offset=visual_offset,
+                beats=beat_chunks[0],
+                visual_offset=0,
                 words=words,
                 bible_json=bible_json,
                 style_id=style_id,
                 quotas=quotas,
-                chunk_targets=c_targets,
-                continuity=continuity,
-                prev_combo=prev_combo,
-                used_setup_ids=used_setup_ids[-20:],
-                include_hook=(ci == 1),
+                chunk_targets=chunk_targets[0],
+                continuity={"who": [], "where": "", "when": ""},
+                prev_combo=None,
+                used_setup_ids=[],
+                include_hook=True,
                 language=language,
                 engine=engine,
             )
-            all_visuals.extend(vis_chunk)
-            if ci == 1:
-                hook_design = hk_chunk
-            if vis_chunk:
-                last_v = vis_chunk[-1]
-                continuity = last_v.continuity_state.model_dump()
-                prev_combo = (last_v.modality, last_v.framing)
-                used_setup_ids.extend([v.setup_id for v in vis_chunk if v.setup_id])
-            visual_offset += len(b_chunk)
+            all_visuals = list(vis_0)
+            hook_design = hk_0
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            def _run_p2(args_tuple):
+                ci, b_chunk, c_targets, v_off = args_tuple
+                return cls._pass2_assign_chunk(
+                    system_prompt=system_prompt,
+                    beats=b_chunk,
+                    visual_offset=v_off,
+                    words=words,
+                    bible_json=bible_json,
+                    style_id=style_id,
+                    quotas=quotas,
+                    chunk_targets=c_targets,
+                    continuity={"who": [], "where": "", "when": ""},
+                    prev_combo=None,
+                    used_setup_ids=[],
+                    include_hook=(ci == 1),
+                    language=language,
+                    engine=engine,
+                )
+            p2_jobs = [
+                (ci + 1, beat_chunks[ci], chunk_targets[ci], offsets[ci])
+                for ci in range(len(beat_chunks))
+            ]
+            with ThreadPoolExecutor(max_workers=min(6, len(p2_jobs))) as pool:
+                p2_results = list(pool.map(_run_p2, p2_jobs))
+            all_visuals = []
+            hook_design = p2_results[0][1] if p2_results else None
+            for vis_chunk, _ in p2_results:
+                all_visuals.extend(vis_chunk)
+            # Guarantee globally unique setup_ids across parallel chunks
+            seen_sids: Dict[str, int] = {}
+            for v in all_visuals:
+                sid = (v.setup_id or f"setup_{v.visual_id}").strip()
+                if sid in seen_sids:
+                    seen_sids[sid] += 1
+                    v.setup_id = f"{sid}_{v.visual_id}"
+                else:
+                    seen_sids[sid] = 1
+                    v.setup_id = sid
 
         if hook_design is None:
             hook_design = HookDesign(visual_id="001", strategy="opening_reveal", rationale="")
@@ -815,8 +849,33 @@ class VisualDirector:
             "\nNARRATOR RULE: For narrator-enabled styles, include narrator_cue.show=true on ~35% of visuals (including the hook), "
             "never more than 3 consecutive visuals without the narrator, alternating left/right to avoid covering key subjects/labels."
         )
-        raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.25, max_tokens=16000)
-        parsed = _extract_json_payload(raw)
+        raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.25, max_tokens=8192)
+        try:
+            parsed = _extract_json_payload(raw)
+        except ValueError:
+            if len(beats) <= 1:
+                raise
+            mid = len(beats) // 2
+            left_b, right_b = beats[:mid], beats[mid:]
+            left_t = _allocate_chunk_targets([len(left_b), len(right_b)], chunk_targets)
+            v_l, hk_l = cls._pass2_assign_chunk(
+                system_prompt=system_prompt, beats=left_b, visual_offset=visual_offset,
+                words=words, bible_json=bible_json, style_id=style_id, quotas=quotas,
+                chunk_targets=left_t[0], continuity=continuity, prev_combo=prev_combo,
+                used_setup_ids=used_setup_ids, include_hook=include_hook,
+                language=language, engine=engine,
+            )
+            cont_r = v_l[-1].continuity_state.model_dump() if v_l else continuity
+            prev_r = (v_l[-1].modality, v_l[-1].framing) if v_l else prev_combo
+            used_r = used_setup_ids + [v.setup_id for v in v_l if v.setup_id]
+            v_r, _ = cls._pass2_assign_chunk(
+                system_prompt=system_prompt, beats=right_b, visual_offset=visual_offset + len(left_b),
+                words=words, bible_json=bible_json, style_id=style_id, quotas=quotas,
+                chunk_targets=left_t[1], continuity=cont_r, prev_combo=prev_r,
+                used_setup_ids=used_r[-20:], include_hook=False,
+                language=language, engine=engine,
+            )
+            return v_l + v_r, hk_l
         if not isinstance(parsed, dict) or not isinstance(parsed.get("visuals"), list):
             raise ValueError("Pass 2 did not return a 'visuals' array.")
 
@@ -860,6 +919,7 @@ class VisualDirector:
         hook_design = plan.hook_design or HookDesign(visual_id="001")
         continuity = {"who": [], "where": "", "when": ""}
 
+        pending_jobs = []
         for ci, (v_chunk, c_targets) in enumerate(zip(vis_chunks, chunk_targets), start=1):
             chunk_vids = {v.visual_id for v in v_chunk}
             local_counts: Dict[str, int] = {}
@@ -869,18 +929,22 @@ class VisualDirector:
                 viol for viol in violations
                 if any(f"Visual {vid}:" in viol for vid in chunk_vids)
                 or "quota mismatch" in viol.lower()
-                or "opening hook" in viol.lower() and ci == 1
+                or ("opening hook" in viol.lower() and ci == 1)
                 or "uncovered" in viol.lower()
                 or "duplicate-assigned" in viol.lower()
-                or "final visual" in viol.lower() and ci == len(vis_chunks)
+                or ("final visual" in viol.lower() and ci == len(vis_chunks))
             ]
-            # Only skip LLM call if this chunk has zero relevant violations AND matches its target counts
             counts_ok = all(local_counts.get(m, 0) == c_targets.get(m, 0) for m in set(c_targets) | set(local_counts))
             if not chunk_violations and counts_ok and len(vis_chunks) > 1:
-                repaired_all.extend(v_chunk)
-                continuity = v_chunk[-1].continuity_state.model_dump()
-                continue
+                pending_jobs.append((ci, v_chunk, None, None))
+            else:
+                pending_jobs.append((ci, v_chunk, c_targets, (local_counts, chunk_violations)))
 
+        def _exec_repair_job(job):
+            ci, v_chunk, c_targets, meta = job
+            if c_targets is None:
+                return ci, v_chunk, None
+            local_counts, chunk_violations = meta
             deltas = {
                 m: f"{local_counts.get(m, 0)} -> {c_targets.get(m, 0)}"
                 for m in sorted(set(c_targets) | set(local_counts))
@@ -889,7 +953,6 @@ class VisualDirector:
             c_anim = sum(cnt for m, cnt in c_targets.items() if m in ANIMATED_MODALITIES)
             c_still = int(c_targets.get("cinematic_scene", 0))
             chunk_payload = [v.model_dump() for v in v_chunk]
-
             user_prompt = (
                 f"PASS 3 — REPAIR DIRECTOR PLAN (chunk {ci}/{len(vis_chunks)}).\n"
                 "Fix EVERY validation violation listed below while preserving narrative quality.\n"
@@ -906,23 +969,31 @@ class VisualDirector:
                 f"CURRENT CHUNK VISUALS:\n{json.dumps(chunk_payload, ensure_ascii=False)}\n\n"
                 "Return the complete repaired JSON object with 'hook_design' and 'visuals'."
             )
-            raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.15, max_tokens=16000)
+            raw = engine.generate_text(prompt=user_prompt, system_prompt=system_prompt, temperature=0.15, max_tokens=8192)
             parsed = _extract_json_payload(raw)
             if isinstance(parsed, list):
                 parsed = {"visuals": parsed}
             if not isinstance(parsed, dict) or not isinstance(parsed.get("visuals"), list):
                 raise ValueError(f"Pass 3 repair chunk {ci} did not return a 'visuals' array.")
-            if ci == 1 and isinstance(parsed.get("hook_design"), dict):
-                hk_raw = parsed["hook_design"]
-                hook_design = HookDesign(
-                    visual_id=str(hk_raw.get("visual_id") or hook_design.visual_id).zfill(3),
-                    strategy=str(hk_raw.get("strategy") or ""),
-                    rationale=str(hk_raw.get("rationale") or ""),
-                )
+            hk_override = parsed.get("hook_design") if (ci == 1 and isinstance(parsed.get("hook_design"), dict)) else None
             repaired_chunk = cls._hydrate_visuals(parsed["visuals"], words, hook_design.visual_id if ci == 1 else "")
+            return ci, repaired_chunk, hk_override
+
+        if len(pending_jobs) == 1:
+            results = [_exec_repair_job(pending_jobs[0])]
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(6, len(pending_jobs))) as pool:
+                results = list(pool.map(_exec_repair_job, pending_jobs))
+
+        for ci, repaired_chunk, hk_override in sorted(results, key=lambda r: r[0]):
+            if hk_override:
+                hook_design = HookDesign(
+                    visual_id=str(hk_override.get("visual_id") or hook_design.visual_id).zfill(3),
+                    strategy=str(hk_override.get("strategy") or ""),
+                    rationale=str(hk_override.get("rationale") or ""),
+                )
             repaired_all.extend(repaired_chunk)
-            if repaired_chunk:
-                continuity = repaired_chunk[-1].continuity_state.model_dump()
 
         return cls._build_plan_object(repaired_all, hook_design, words, style_id, ratio, language, quotas)
 
