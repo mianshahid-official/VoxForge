@@ -238,6 +238,9 @@ class Stage3PromptGeneration:
                     if pending_maps:
                         if progress_callback:
                             progress_callback(10.0, f"[MAP] Directing {len(pending_maps)} map specs in parallel...")
+                        import threading
+                        _map_dir_lock = threading.Lock()
+                        _map_dir_done = [0]
                         def _dir_map(m_sc):
                             m_sc.map_spec = MapEngine.direct_map_spec_with_llm(
                                 m_sc,
@@ -247,6 +250,12 @@ class Stage3PromptGeneration:
                                 language=target_lang,
                                 map_style=target_map_style,
                             )
+                            with _map_dir_lock:
+                                _map_dir_done[0] += 1
+                                done_n = _map_dir_done[0]
+                            if progress_callback:
+                                pct = round(10.0 + (done_n / max(1, len(pending_maps))) * 15.0, 1)
+                                progress_callback(pct, f"[MAP] Directed map spec {done_n}/{len(pending_maps)} (Scene #{m_sc.scene_id})")
                         with ThreadPoolExecutor(max_workers=4) as map_llm_pool:
                             list(map_llm_pool.map(_dir_map, pending_maps))
                 if MapEngine.is_available():
@@ -301,8 +310,20 @@ class Stage3PromptGeneration:
                     label = "Stickadox" if is_stickadox else "motion"
                     if progress_callback:
                         progress_callback(10.0, f"[ANIM] Designing {len(target_scenes)} custom HTML/SVG {label} scenes in parallel...")
+                    import threading
+                    _anim_lock = threading.Lock()
+                    _anim_done = [0]
+                    def _gen_custom_with_prog(s_sc):
+                        res = _gen_custom(s_sc)
+                        with _anim_lock:
+                            _anim_done[0] += 1
+                            done_n = _anim_done[0]
+                        if progress_callback:
+                            pct = round(10.0 + (done_n / max(1, len(target_scenes))) * 25.0, 1)
+                            progress_callback(pct, f"[ANIM] Designed {label} scene {done_n}/{len(target_scenes)} (Scene #{s_sc.scene_id})")
+                        return res
                     with ThreadPoolExecutor(max_workers=4) as pool:
-                        list(pool.map(_gen_custom, target_scenes))
+                        list(pool.map(_gen_custom_with_prog, target_scenes))
 
                     def _on_custom_prog(done_cnt, total_cnt, msg):
                         if progress_callback:
@@ -481,6 +502,7 @@ class Stage3PromptGeneration:
                 from concurrent.futures import ThreadPoolExecutor
                 if progress_callback:
                     progress_callback(10.0, f"[PROMPTS] Generating {total_batches} prompt batches in parallel ({total_to_process} scenes)...")
+                _batch_done = [0]
                 def _run_batch(b_idx):
                     batch = image_scenes[b_idx * batch_sz : (b_idx + 1) * batch_sz]
                     cls._generate_batch_with_retry(
@@ -499,12 +521,17 @@ class Stage3PromptGeneration:
                         max_retries=1,
                         raise_on_failure=False,
                     )
-                    if callable(checkpoint_cb):
-                        with _ckpt_lock:
+                    with _ckpt_lock:
+                        _batch_done[0] += 1
+                        done_b = _batch_done[0]
+                        if callable(checkpoint_cb):
                             try:
                                 checkpoint_cb(storyboard)
                             except Exception:
                                 pass
+                    if progress_callback:
+                        pct = round(10.0 + (done_b / max(1, total_batches)) * 70.0, 1)
+                        progress_callback(pct, f"[PROMPTS] Generated prompt batch {done_b}/{total_batches}")
                 with ThreadPoolExecutor(max_workers=3) as img_pool:
                     list(img_pool.map(_run_batch, range(total_batches)))
             else:
