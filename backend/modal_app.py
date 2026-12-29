@@ -422,12 +422,17 @@ def render_chunk_l4(chunk_job: Dict[str, Any]) -> Dict[str, Any]:
     os.chdir(REMOTE_ROOT)
     os.environ["VOXFORGE_USE_NVENC"] = "1"
 
+    # Debian 12 FFmpeg 5.1.9 h264_nvenc can mismatch Modal host driver flags; libx264 ultrafast
+    # across 4 parallel Modal containers renders reliably and fast with zero NVENC errors.
+    os.environ["VOXFORGE_USE_NVENC"] = "0"
     from app.core.video_renderer import VideoRenderer
     from app.models.scene import VisualScene
     from app.models.timeline import NarrationData
     from app.models.video_config import (
         AspectRatio,
         MotionPreset,
+        SubtitleConfig,
+        SubtitlePreset,
         TransitionStyle,
         VideoOverlay,
         VideoRenderSettings,
@@ -482,6 +487,17 @@ def render_chunk_l4(chunk_job: Dict[str, Any]) -> Dict[str, Any]:
         narrator_overlay_path=narrator_ovl_path,
         language=str(chunk_job.get("language", "en") or "en"),
         style_id=chunk_style_id,
+        subtitles=SubtitleConfig(
+            enabled=True,
+            preset=SubtitlePreset.HORMOZI_KARAOKE,
+            is_karaoke=True,
+            font_name="Impact",
+            font_size=56,
+            primary_color_hex="#FFFFFF",
+            highlight_color_hex="#FFD700",
+            outline_color_hex="#000000",
+            outline_width=3,
+        ),
     )
 
     def _on_prog(pct, msg):
