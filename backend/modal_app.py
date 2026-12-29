@@ -188,7 +188,7 @@ def prepare_project_cloud(
     animation_ratio: Optional[float] = None,
     language: str = "en",
     narrator_preset: str = "none",
-    map_style: str = "imperial_atlas",
+    map_style: str = "auto",
 ) -> Dict[str, Any]:
     """
     CPU orchestrator on Modal:
