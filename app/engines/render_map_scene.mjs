@@ -414,13 +414,11 @@ async function processJob(spec, outPath, sharedBrowser, sharedPort) {
       console.warn(`[render_map_scene] Geomap render failed (${err?.message || err}); falling back to mapcast.`);
       await renderWithMapcast(spec, rawOut);
     }
-  } else if (spec.basemap === 'imperial_atlas') {
-    await renderWithImperialAtlas(spec, rawOut, sharedBrowser);
   } else {
-    await renderWithMapcast(spec, rawOut);
+    await renderWithMapcast(spec.basemap === 'imperial_atlas' ? { ...spec, basemap: 'paper' } : spec, rawOut);
   }
 
-  const preserveColors = spec.oldFilm === false || spec.basemap === 'imperial_atlas';
+  const preserveColors = spec.oldFilm === false;
   const colorGrade = preserveColors
     ? 'eq=saturation=1.04:contrast=1.04,vignette=PI/6'
     : 'eq=saturation=0.84:contrast=1.04,colorbalance=rs=0.04:gs=0.01:bs=-0.04,vignette=PI/6';

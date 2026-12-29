@@ -504,7 +504,7 @@ class MapEngine:
         style_name: str = "Century-Old Photograph",
         engine=None,
         language: str = "en",
-        map_style: str = "imperial_atlas",
+        map_style: str = "auto",
         strict_imperial: bool = False,
     ) -> Dict[str, Any]:
         """
@@ -517,9 +517,9 @@ class MapEngine:
             return cls.infer_map_spec(scene)
 
         dur = max(1.5, float(scene.duration or 5.0))
-        prefer_imperial = (map_style or "imperial_atlas").lower() == "imperial_atlas"
+        prefer_imperial = bool(strict_imperial) or (map_style or "auto").lower() == "imperial_atlas"
         engine_rule = (
-            "2. MANDATORY: ALWAYS output `\"engine\": \"mapcast\"` with `\"basemap\": \"imperial_atlas\"`. NEVER output `geomap`.\n"
+            "2. MANDATORY: ALWAYS output `\"engine\": \"mapcast\"` with `\"basemap\": \"paper\"`. NEVER output `geomap`.\n"
             if prefer_imperial
             else "2. Choose `geomap` whenever the visual describes: arrows/invasions/migrations, rivers/straits/borders, ships/trains/trade routes, explosions/strikes, or a year/event banner.\n"
         )

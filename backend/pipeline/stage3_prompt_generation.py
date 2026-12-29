@@ -224,7 +224,7 @@ class Stage3PromptGeneration:
             style_label = getattr(style_preset, "name", None) or visual_style_id
             cfg_obj = kwargs.get("config")
             target_lang = str(kwargs.get("language") or (getattr(cfg_obj, "language", "en") if cfg_obj else "en") or "en")
-            target_map_style = str(kwargs.get("map_style") or (getattr(cfg_obj, "map_style", "imperial_atlas") if cfg_obj else "imperial_atlas") or "imperial_atlas")
+            target_map_style = str(kwargs.get("map_style") or (getattr(cfg_obj, "map_style", "auto") if cfg_obj else "auto") or "auto")
             from concurrent.futures import ThreadPoolExecutor
 
             def _do_maps():
