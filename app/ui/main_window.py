@@ -2407,6 +2407,7 @@ class MainWindow(QMainWindow):
         self.active_job_worker.progress_updated.connect(self._on_job_progress_updated)
         self.active_job_worker.stage_changed.connect(self._on_job_stage_changed)
         self.active_job_worker.scenes_streamed.connect(self._on_job_scenes_streamed)
+        self.active_job_worker.prompts_ready.connect(self._on_prompts_ready_popup)
         self.active_job_worker.job_completed.connect(self._on_job_completed)
         self.active_job_worker.job_failed.connect(self._on_job_failed)
         self.active_job_worker.job_cancelled.connect(self._on_job_cancelled)
@@ -2604,6 +2605,7 @@ class MainWindow(QMainWindow):
         self.active_job_worker.progress_updated.connect(self._on_job_progress_updated)
         self.active_job_worker.stage_changed.connect(self._on_job_stage_changed)
         self.active_job_worker.scenes_streamed.connect(self._on_job_scenes_streamed)
+        self.active_job_worker.prompts_ready.connect(self._on_prompts_ready_popup)
         self.active_job_worker.job_completed.connect(self._on_job_completed)
         self.active_job_worker.job_failed.connect(self._on_job_failed)
         self.active_job_worker.job_cancelled.connect(self._on_job_cancelled)
@@ -3411,10 +3413,46 @@ class MainWindow(QMainWindow):
         self.active_job_worker.progress_updated.connect(self._on_job_progress_updated)
         self.active_job_worker.stage_changed.connect(self._on_job_stage_changed)
         self.active_job_worker.scenes_streamed.connect(self._on_job_scenes_streamed)
+        self.active_job_worker.prompts_ready.connect(self._on_prompts_ready_popup)
         self.active_job_worker.job_completed.connect(self._on_job_completed)
         self.active_job_worker.job_failed.connect(self._on_job_failed)
         self.active_job_worker.job_cancelled.connect(self._on_job_cancelled)
         self.active_job_worker.start()
+
+    def _on_prompts_ready_popup(self, prompts_path: str, count: int):
+        """Shows a non-blocking popup as soon as prompts_only.txt finishes while maps/motion keep rendering."""
+        try:
+            self.statusBar().showMessage(
+                f"✅ {count} image prompts ready! Saved to {prompts_path} (animations still rendering...)",
+                15000,
+            )
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Information)
+            box.setWindowTitle("Image Prompts Ready!")
+            box.setText(
+                f"<b>{count} image prompts are complete and saved.</b><br><br>"
+                f"Maps and motion animations are still rendering in the background — "
+                f"you can start generating images right now.<br><br>"
+                f"<code>{prompts_path}</code>"
+            )
+            btn_open = box.addButton("Open Prompts File", QMessageBox.AcceptRole)
+            btn_folder = box.addButton("Open Folder", QMessageBox.ActionRole)
+            box.addButton("Keep Waiting", QMessageBox.RejectRole)
+            box.setModal(False)
+
+            def _on_btn(clicked):
+                from PySide6.QtGui import QDesktopServices
+                from PySide6.QtCore import QUrl
+                if clicked == btn_open and Path(prompts_path).is_file():
+                    QDesktopServices.openUrl(QUrl.fromLocalFile(prompts_path))
+                elif clicked == btn_folder:
+                    QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(prompts_path).parent)))
+
+            box.buttonClicked.connect(_on_btn)
+            self._prompts_ready_box = box
+            box.show()
+        except Exception as exc:
+            print(f"[MainWindow] prompts_ready popup warning: {exc}")
 
     def _on_retry_single_scene(self, scene: VisualScene):
         """Retries prompt generation for a single skipped or failed scene via Groq."""

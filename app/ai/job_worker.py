@@ -55,6 +55,7 @@ class CloudJobWorker(QThread):
     scenes_streamed = Signal(list)     # List[VisualScene]
     analysis_ready = Signal(object)    # StoryAnalysis
     planning_ready = Signal(object, list) # (StoryAnalysis, List[VisualScene])
+    prompts_ready = Signal(str, int)   # (prompts_only_path, still_prompt_count)
     job_completed = Signal(object)     # JobStatusResponse
     job_failed = Signal(str, str)      # (user_facing_error, technical_details)
     job_cancelled = Signal()
@@ -276,6 +277,25 @@ class CloudJobWorker(QThread):
                 except Exception:
                     pass
 
+            def _on_prompts_ready_early(updated_scenes):
+                try:
+                    self.scenes_streamed.emit(list(updated_scenes))
+                    if self.project_dir:
+                        from app.core.exporter import StoryboardExporter
+                        p_dir = Path(self.project_dir)
+                        p_dir.mkdir(parents=True, exist_ok=True)
+                        out_p = p_dir / "prompts_only.txt"
+                        txt = StoryboardExporter.export_to_prompts_only(updated_scenes)
+                        out_p.write_text(txt, encoding="utf-8")
+                        cnt = sum(
+                            1 for s in updated_scenes
+                            if getattr(s, "needs_still_image_export", True)
+                            and (getattr(s, "prompt", "") or "").strip()
+                        )
+                        self.prompts_ready.emit(str(out_p.resolve()), cnt)
+                except Exception as exc:
+                    print(f"[CloudJobWorker] prompts_ready export warning: {exc}")
+
             if self.retry_failed_only:
                 from app.ui.widgets.prompt_grid import PromptGridWidget
                 target_subset = [s for s in planned_scenes if PromptGridWidget.is_failed_or_incomplete_scene(s)]
@@ -315,6 +335,7 @@ class CloudJobWorker(QThread):
                     maps_dir=maps_dir,
                     narration=self.request.narration,
                     batch_checkpoint_callback=_on_stage3_checkpoint,
+                    prompts_ready_callback=_on_prompts_ready_early,
                 )
             self.scenes_streamed.emit(list(final_scenes))
 

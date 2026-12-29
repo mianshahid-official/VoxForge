@@ -654,17 +654,30 @@ class Stage3PromptGeneration:
                         f"{', '.join(missing_ids)} after retries. Failing loudly instead of filling a template prompt."
                     )
 
+        prompts_ready_cb = kwargs.get("prompts_ready_callback")
         if (map_scenes or motion_scenes or stick_scenes or overlay_scenes) and image_scenes:
             from concurrent.futures import ThreadPoolExecutor
             with ThreadPoolExecutor(max_workers=2) as pool:
                 f_map = pool.submit(_run_map_pipeline)
                 f_img = pool.submit(_run_image_pipeline)
                 f_img.result()
+                if progress_callback:
+                    progress_callback(100.0, f"[PROMPTS] Complete! {len(image_scenes)} image prompts ready — maps/animations still rendering...")
+                if callable(prompts_ready_cb):
+                    try:
+                        prompts_ready_cb(storyboard)
+                    except Exception:
+                        pass
                 f_map.result()
         elif map_scenes or motion_scenes or stick_scenes or overlay_scenes:
             _run_map_pipeline()
         elif image_scenes:
             _run_image_pipeline()
+            if callable(prompts_ready_cb):
+                try:
+                    prompts_ready_cb(storyboard)
+                except Exception:
+                    pass
 
         if progress_callback:
             progress_callback(100.0, "[PROMPTS] All prompts and map animations completed.")
