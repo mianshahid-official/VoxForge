@@ -2948,22 +2948,16 @@ class MainWindow(QMainWindow):
                     narration=self.project.state.narration
                 )
 
-            # 1. Save clean prompts_only.txt & image_prompts.txt to workspace root
+            # Automatically copy canonical image generation payload to Windows clipboard
+            # (files are saved inside the project folder only — never polluting repo root)
             try:
                 prompts_clean = StoryboardExporter.export_to_prompts_only(resp.scenes)
-                with open("prompts_only.txt", "w", encoding="utf-8") as pf:
-                    pf.write(prompts_clean + "\n")
-                full_text = StoryboardExporter.export_to_text(resp.scenes)
-                with open("image_prompts.txt", "w", encoding="utf-8") as ipf:
-                    ipf.write(full_text)
-
-                # Automatically copy canonical image generation payload to Windows clipboard
                 if prompts_clean and prompts_clean.strip():
                     from app.core.export import copy_to_system_clipboard
                     copy_to_system_clipboard(prompts_clean.strip())
                     print(f"[Clipboard] Automatically copied {len(resp.scenes)} scene prompts to Windows clipboard.")
             except Exception as e:
-                print(f"[Export] Root export notice: {e}")
+                print(f"[Export] Clipboard notice: {e}")
 
             # 2. Resolve project directory and auto-configure project images folder
             if not self.project.project_dir:
@@ -3500,8 +3494,6 @@ class MainWindow(QMainWindow):
             # Update exports and save project
             try:
                 prompts_clean = StoryboardExporter.export_to_prompts_only(self.project.state.scenes)
-                with open("prompts_only.txt", "w", encoding="utf-8") as pf:
-                    pf.write(prompts_clean + "\n")
                 if self.project.project_dir:
                     p_dir = Path(self.project.project_dir)
                     with open(p_dir / "prompts_only.txt", "w", encoding="utf-8") as pf:
