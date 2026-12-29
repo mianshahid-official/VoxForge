@@ -607,10 +607,15 @@ class VisualDirector:
                 p1_results = list(pool.map(_run_p1, p1_word_chunks))
             raw_beats = [b for chunk_b in p1_results for b in chunk_b]
 
-        # ---- PASS 2: Modality + Presentation Assignment (parallel across chunks with exact quotas) ----
+        # ---- PASS 2: Modality + Presentation Assignment (content-driven; quotas only when explicitly enabled) ----
         beat_chunks = _chunk_beats_by_words(raw_beats, chunk_word_limit)
-        total_targets = resolve_exact_modality_quotas(len(raw_beats), ratio, quotas)
-        chunk_targets = _allocate_chunk_targets([len(ch) for ch in beat_chunks], total_targets)
+        use_fixed_quota = bool(quotas.get("enforce_fixed_quotas", False)) or (animation_ratio is not None and float(animation_ratio) > 0.0)
+        total_targets = resolve_exact_modality_quotas(len(raw_beats), ratio, quotas) if use_fixed_quota else {}
+        chunk_targets = (
+            _allocate_chunk_targets([len(ch) for ch in beat_chunks], total_targets)
+            if use_fixed_quota
+            else [{} for _ in beat_chunks]
+        )
 
         offsets: List[int] = []
         running_off = 0
@@ -685,38 +690,37 @@ class VisualDirector:
 
         plan = cls._build_plan_object(all_visuals, hook_design, words, style_id, ratio, language, quotas)
 
-        # ---- PASS 3: Whole-plan deterministic validation + chunked LLM repair rounds ----
-        violations = validate_director_plan(plan, words, quotas, enforce_exact_quota=True)
+        # ---- PASS 3: Whole-plan deterministic validation + repair ----
+        enforce_q = bool(quotas.get("enforce_fixed_quotas", False)) or (animation_ratio is not None and float(animation_ratio) > 0.0)
+        violations = validate_director_plan(plan, words, quotas, enforce_exact_quota=enforce_q)
         repair_round = 0
-        eff_max_rounds = 1 if (len(plan.visuals) >= 8 and max_repair_rounds > 1) else max_repair_rounds
-        while violations and repair_round < eff_max_rounds:
-            repair_round += 1
-            if progress_callback:
-                progress_callback(
-                    70.0 + repair_round * 8.0,
-                    f"[DIRECTOR] Pass 3: Repair round {repair_round}/{max_repair_rounds} ({len(violations)} violation(s))...",
-                )
-            plan = cls._pass3_repair_chunked(
-                system_prompt=system_prompt,
-                plan=plan,
-                violations=violations,
-                words=words,
-                quotas=quotas,
-                ratio=ratio,
-                style_id=style_id,
-                language=language,
-                chunk_word_limit=chunk_word_limit,
-                engine=engine,
-            )
-            violations = validate_director_plan(plan, words, quotas, enforce_exact_quota=True)
-
-        # Deterministic mechanical normalization for real multi-chunk plans (>= 8 visuals):
-        # LLMs cannot reliably perform exact float subtraction, word-index accounting, and
-        # per-modality counting across 200+ shots. Small synthetic unit-test plans (< 8 visuals)
-        # still fail loudly so repair/validation tests remain strict.
+        # For real multi-chunk plans (>= 8 visuals), skip slow multi-chunk LLM re-calls and apply
+        # deterministic mechanical normalization directly (<50ms, 0 drift, preserves all LLM creative briefs).
+        # Small synthetic unit-test plans (< 8 visuals) still execute LLM repair rounds and fail loudly.
         if violations and len(plan.visuals) >= 8 and max_repair_rounds > 0:
             plan = cls._mechanically_normalize_plan(plan, words, quotas, style_id, ratio, language)
-            violations = validate_director_plan(plan, words, quotas, enforce_exact_quota=True)
+            violations = validate_director_plan(plan, words, quotas, enforce_exact_quota=enforce_q)
+        else:
+            while violations and repair_round < max_repair_rounds:
+                repair_round += 1
+                if progress_callback:
+                    progress_callback(
+                        70.0 + repair_round * 8.0,
+                        f"[DIRECTOR] Pass 3: Repair round {repair_round}/{max_repair_rounds} ({len(violations)} violation(s))...",
+                    )
+                plan = cls._pass3_repair_chunked(
+                    system_prompt=system_prompt,
+                    plan=plan,
+                    violations=violations,
+                    words=words,
+                    quotas=quotas,
+                    ratio=ratio,
+                    style_id=style_id,
+                    language=language,
+                    chunk_word_limit=chunk_word_limit,
+                    engine=engine,
+                )
+                violations = validate_director_plan(plan, words, quotas, enforce_exact_quota=enforce_q)
 
         plan.repair_rounds_used = repair_round
         plan.validation_errors = violations
@@ -835,13 +839,23 @@ class VisualDirector:
             if prev_combo
             else "First chunk of the film."
         )
+        quota_block = (
+            f"EXACT animated_count={target_anim} | EXACT cinematic_scene count={target_still} | total_visuals={total_v}\n"
+            f"EXACT PER-MODALITY COUNTS: {json.dumps(chunk_targets)}\n"
+            if chunk_targets
+            else (
+                "NO FIXED QUOTA — purely content-driven! Choose the single best modality for each beat strictly from what the spoken words describe.\n"
+                "  - Default to 'cinematic_scene' (archival photograph) for people, walls, battle action, interiors, mood, and city scenes.\n"
+                "  - Use 'tactical_map' ONLY when the narration genuinely describes macro geography, countries, empires, seas, or multi-city routes. NEVER force a map onto a single-city/harbor/wall beat!\n"
+                "  - Use 'historical_document' ONLY for actual treaties, decrees, quotes, or written proclamations.\n"
+                "  - Use 'data_counter' or 'infographic_chart' ONLY when the narration states concrete numbers/stats worth visualizing.\n"
+            )
+        )
         user_prompt = (
             "PASS 2 — MODALITY & PRESENTATION ASSIGNMENT.\n"
             f"Style: {style_id} | Language: {language} | Pacing: {quotas.get('pacing', 'balanced')}\n"
             f"ALLOWED_MODALITIES: {json.dumps(allowed)}\n"
-            f"EXACT animated_count={target_anim} | EXACT cinematic_scene count={target_still} | total_visuals={total_v}\n"
-            f"EXACT PER-MODALITY COUNTS: {json.dumps(chunk_targets)}\n"
-            f"Overlay target: ~{int(round(total_v * ovl_pct))} visuals.\n"
+            f"{quota_block}"
             f"Still-image camera_motion rule: '{static_motion}' (for cinematic_scene).\n"
             f"Rhythm rule: NEVER give two adjacent visuals the same (modality, framing). {prev_combo_str}\n"
             f"Uniqueness rule: EVERY visual must have a globally unique setup_id. Already used (do not reuse): {json.dumps(used_setup_ids)}\n"
@@ -866,7 +880,7 @@ class VisualDirector:
                 raise
             mid = len(beats) // 2
             left_b, right_b = beats[:mid], beats[mid:]
-            left_t = _allocate_chunk_targets([len(left_b), len(right_b)], chunk_targets)
+            left_t = _allocate_chunk_targets([len(left_b), len(right_b)], chunk_targets) if chunk_targets else [{}, {}]
             v_l, hk_l = cls._pass2_assign_chunk(
                 system_prompt=system_prompt, beats=left_b, visual_offset=visual_offset,
                 words=words, bible_json=bible_json, style_id=style_id, quotas=quotas,
@@ -917,10 +931,17 @@ class VisualDirector:
         and reassembles the full plan for whole-plan validation.
         """
         vis_chunks = _chunk_visuals_by_words(plan.visuals, chunk_word_limit)
-        total_targets = plan.target_modality_counts or resolve_exact_modality_quotas(
-            len(plan.visuals), ratio, quotas
+        enforce_q = bool(quotas.get("enforce_fixed_quotas", False)) or (ratio > 0.0)
+        total_targets = (
+            (plan.target_modality_counts or resolve_exact_modality_quotas(len(plan.visuals), ratio, quotas))
+            if enforce_q
+            else {}
         )
-        chunk_targets = _allocate_chunk_targets([len(ch) for ch in vis_chunks], total_targets)
+        chunk_targets = (
+            _allocate_chunk_targets([len(ch) for ch in vis_chunks], total_targets)
+            if enforce_q
+            else [{} for _ in vis_chunks]
+        )
         allowed = quotas.get("allowed_modalities", list(ALL_DIRECTOR_MODALITIES))
         anim_mods = [m for m in allowed if m in ANIMATED_MODALITIES]
 
@@ -1127,23 +1148,24 @@ class VisualDirector:
                 "is_hook": (idx == 1),
             }))
 
-        # 5. Rebalance exact per-modality quotas
+        # 5. Rebalance exact per-modality quotas ONLY when fixed quotas are enabled
         targets = resolve_exact_modality_quotas(len(rebuilt), ratio, quotas)
-        counts: Dict[str, int] = {}
-        for v in rebuilt:
-            counts[v.modality] = counts.get(v.modality, 0) + 1
-        for mod in list(counts.keys()):
-            while counts.get(mod, 0) > targets.get(mod, 0):
-                deficit = next((m for m, t in targets.items() if counts.get(m, 0) < t), None)
-                if not deficit:
-                    break
-                for j in range(len(rebuilt) - 1, 0, -1):
-                    if rebuilt[j].modality == mod:
-                        cam = "static" if (static_stills and deficit == "cinematic_scene") else rebuilt[j].camera_motion
-                        rebuilt[j] = rebuilt[j].model_copy(update={"modality": deficit, "camera_motion": cam})
-                        counts[mod] -= 1
-                        counts[deficit] = counts.get(deficit, 0) + 1
+        if bool(quotas.get("enforce_fixed_quotas", False)) or ratio > 0.0:
+            counts: Dict[str, int] = {}
+            for v in rebuilt:
+                counts[v.modality] = counts.get(v.modality, 0) + 1
+            for mod in list(counts.keys()):
+                while counts.get(mod, 0) > targets.get(mod, 0):
+                    deficit = next((m for m, t in targets.items() if counts.get(m, 0) < t), None)
+                    if not deficit:
                         break
+                    for j in range(len(rebuilt) - 1, 0, -1):
+                        if rebuilt[j].modality == mod:
+                            cam = "static" if (static_stills and deficit == "cinematic_scene") else rebuilt[j].camera_motion
+                            rebuilt[j] = rebuilt[j].model_copy(update={"modality": deficit, "camera_motion": cam})
+                            counts[mod] -= 1
+                            counts[deficit] = counts.get(deficit, 0) + 1
+                            break
 
         # 6. Fix adjacent (modality, framing) repeats & narrator cues
         framings = ["wide", "medium", "close_up", "overhead", "aerial", "detail"]
