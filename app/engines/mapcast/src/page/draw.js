@@ -397,10 +397,19 @@ function drawTint(s, f) {
   ctx.restore();
 }
 
-// The flag stretched over the country, blended so the terrain still reads through the stripes.
+// The flag centered and cover-fit over the country (never stretched), blended so the terrain still reads through.
 function drawFlag(s, f) {
   if (!s.flag) return drawTint(s, f);
   const b = s.c.frameBox;
+  const bw = b[2] - b[0];
+  const bh = b[3] - b[1];
+  const fw = s.flag.naturalWidth || s.flag.width || 3;
+  const fh = s.flag.naturalHeight || s.flag.height || 2;
+  const scale = Math.max(bw / fw, bh / fh);
+  const dw = fw * scale;
+  const dh = fh * scale;
+  const dx = b[0] + (bw - dw) / 2;
+  const dy = b[1] + (bh - dh) / 2;
   ctx.save();
   ctx.setTransform(...worldTransform(cam));
   ctx.clip(s.path, 'evenodd');
@@ -408,10 +417,10 @@ function drawFlag(s, f) {
   // overlay pass then brings the flag colours back up to full strength.
   ctx.globalAlpha = f;
   ctx.globalCompositeOperation = 'multiply';
-  ctx.drawImage(s.flag, b[0], b[1], b[2] - b[0], b[3] - b[1]);
+  ctx.drawImage(s.flag, dx, dy, dw, dh);
   ctx.globalAlpha = f * 0.55;
   ctx.globalCompositeOperation = 'overlay';
-  ctx.drawImage(s.flag, b[0], b[1], b[2] - b[0], b[3] - b[1]);
+  ctx.drawImage(s.flag, dx, dy, dw, dh);
   ctx.restore();
 }
 

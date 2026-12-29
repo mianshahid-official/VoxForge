@@ -31,11 +31,12 @@ const norm = (s) => String(s ?? '').trim().toLowerCase();
 export function findCountry(features, query) {
   const q = norm(query);
   const code = ALIASES[q] || (q.length <= 3 ? q.toUpperCase() : null);
-  const keys = ['ADMIN', 'NAME', 'NAME_LONG', 'NAME_EN', 'FORMAL_EN', 'SOVEREIGNT'];
+  const keys = ['ADMIN', 'NAME', 'NAME_LONG', 'NAME_EN', 'FORMAL_EN'];
   const codes = ['ADM0_A3', 'ISO_A3', 'ISO_A3_EH', 'ISO_A2', 'ISO_A2_EH', 'GU_A3', 'SU_A3'];
   let hit = code && features.find((f) => codes.some((k) => f.properties[k] === code));
   hit ||= features.find((f) => keys.some((k) => norm(f.properties[k]) === q));
   hit ||= features.find((f) => keys.some((k) => norm(f.properties[k]).startsWith(q)));
+  hit ||= features.find((f) => norm(f.properties.SOVEREIGNT) === q);
   if (!hit) throw new Error(`Unknown country "${query}". Use a name ("India") or ISO code ("IN", "IND").`);
   return hit;
 }
