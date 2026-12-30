@@ -272,6 +272,27 @@ class MapEngine:
         expects_us = any(m in text for m in us_markers)
         if not expects_us:
             return
+        intl_markers = (
+            "atlantic", "pacific", "europe", "britain", "british", "england", "london",
+            "united kingdom", "france", "germany", "italy", "spain", "russia", "soviet",
+            "china", "japan", "mediterranean", "africa", "asia", "constantinople", "turkey",
+            "greece", "overseas", "transatlantic", "glob", "world",
+        )
+        if any(m in text for m in intl_markers):
+            return
+        # Also allow transatlantic / multi-region geomap routes if at least one layer point touches the US
+        if spec.get("engine") == "geomap":
+            for layer in (spec.get("layers") or []):
+                geom = (layer or {}).get("geom") or {}
+                coords = geom.get("coordinates") or []
+                pts = [coords] if geom.get("type") == "Point" else coords
+                for pt in pts:
+                    if isinstance(pt, (list, tuple)) and len(pt) == 2:
+                        lon, lat = float(pt[0]), float(pt[1])
+                        if -130.0 <= lon <= -60.0 and 20.0 <= lat <= 55.0:
+                            # Scene genuinely anchors in the US and pans across an ocean/continent
+                            if len(pts) > 1:
+                                return
         # Check mapcast highlights
         if spec.get("engine") == "mapcast":
             hl_countries = [
