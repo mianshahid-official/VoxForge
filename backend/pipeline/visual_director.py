@@ -1145,8 +1145,29 @@ class VisualDirector:
                     out.append(v)
             vis = out
 
-        # 3. Merge or rebalance any shot < min_d
+        # 3. Merge or rebalance any shot < min_d (including Visual 001 forward with Visual 002)
         for _ in range(4):
+            if len(vis) >= 2:
+                first_dur = float(words[vis[0].end_word_idx]["end"]) - float(words[vis[0].start_word_idx]["start"])
+                if first_dur < min_d:
+                    nxt = vis[1]
+                    comb = float(words[nxt.end_word_idx]["end"]) - float(words[vis[0].start_word_idx]["start"])
+                    if comb <= max_d:
+                        vis[0] = vis[0].model_copy(update={"end_word_idx": nxt.end_word_idx})
+                        vis.pop(1)
+                    else:
+                        # Steal the fewest leading words from vis[1] needed to reach >= min_d
+                        target_end = float(words[vis[0].start_word_idx]["start"]) + min_d
+                        split_i = next(
+                            (k for k in range(vis[0].end_word_idx, nxt.end_word_idx)
+                             if (float(words[k]["end"]) - float(words[vis[0].start_word_idx]["start"])) >= min_d),
+                            min(
+                                range(vis[0].start_word_idx, nxt.end_word_idx),
+                                key=lambda k: abs(float(words[k]["end"]) - target_end),
+                            ),
+                        )
+                        vis[0] = vis[0].model_copy(update={"end_word_idx": split_i})
+                        vis[1] = nxt.model_copy(update={"start_word_idx": split_i + 1})
             merged: List[DirectorVisual] = []
             for v in vis:
                 dur = float(words[v.end_word_idx]["end"]) - float(words[v.start_word_idx]["start"])
