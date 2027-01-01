@@ -532,9 +532,9 @@ class VideoRenderer:
                 seg_file = temp_dir / f"seg_{i:04d}.ts"
                 use_nvenc = os.environ.get("VOXFORGE_USE_NVENC") == "1"
                 v_enc = (
-                    ["-c:v", "h264_nvenc", "-preset", "p1", "-rc", "vbr", "-cq", "19", "-b:v", "0"]
+                    ["-c:v", "h264_nvenc", "-preset", "p1", "-rc", "vbr", "-cq", "15", "-b:v", "0"]
                     if use_nvenc
-                    else ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "18"]
+                    else ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "14"]
                 )
                 common_enc = [
                     *v_enc,
@@ -731,9 +731,9 @@ class VideoRenderer:
 
             use_nvenc = os.environ.get("VOXFORGE_USE_NVENC") == "1"
             final_v_enc = (
-                ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "24", "-maxrate", "4M", "-bufsize", "8M"]
+                ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "16", "-maxrate", "12M", "-bufsize", "24M"]
                 if use_nvenc
-                else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"]
+                else ["-c:v", "libx264", "-preset", "medium", "-crf", "15"]
             )
             final_cmd.extend([
                 *final_v_enc,
